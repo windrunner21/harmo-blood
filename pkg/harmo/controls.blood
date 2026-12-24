@@ -1,0 +1,92 @@
+// Harmo theme pickers: 8-accent OKLCH swatch selector and Light/Dark/Blood mode picker.
+namespace harmo
+
+priv const MODE_PICKER_LABELS: [str; 3] = ["Light", "Dark", "Blood"]
+
+/// Interactive Harmo accent swatch row covering all 8 WCAG AA accents.
+pub fn accent_swatches<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    current: Accent,
+    t: Tokens,
+    pick: |Accent| -> Msg,
+) {
+    v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }, |mut v| {
+        for i in 0..ALL_ACCENTS.len() {
+            let a = ALL_ACCENTS[i]
+            let active = a == current
+            v.stack_ix(i, ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 } }, |mut v| {
+                v.col(
+                    "ring",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fill
+                        align: .Center
+                        justify: .Center
+                        style: v.style(ui.Style {
+                            bg: .Some(t.bg)
+                            corners: .Capsule
+                            border_w: if active { 2.0 } else { 0.0 }
+                            border: .Some(if active { t.primary } else { ui.Color.clear() })
+                            pad: ui.Insets.all(4.0)
+                        })
+                    },
+                    |mut v| {
+                        v.decorative()
+                        v.rect(
+                            "dot",
+                            ui.Box {
+                                w: .Fill
+                                h: .Fill
+                                style: v.style(ui.Style {
+                                    bg: .Some(a.swatch(t.mode))
+                                    corners: .Capsule
+                                })
+                            },
+                        )
+                    },
+                )
+                let owner = v.scope_id().child("hit")
+                v.button_box(
+                    "hit",
+                    a.label(),
+                    .Fill,
+                    .Fill,
+                    v.style(ui.Style {
+                        font: ui.Font.sized(0.0, 0u8)
+                        bg: .Some(ui.Color.clear())
+                        hover_bg: .Some(a.swatch(t.mode).with_alpha(0.12))
+                        pressed_bg: .Some(a.swatch(t.mode).with_alpha(0.22))
+                        color: .Some(ui.Color.clear())
+                        corners: .Capsule
+                        focus_for: owner
+                    }),
+                    pick(a),
+                )
+                v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            })
+        }
+    })
+}
+
+/// Three-way sliding mode switcher: Harmo Light, Harmo Dark, and Blood Edition.
+pub fn mode_picker<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    current: Mode,
+    t: Tokens,
+    pick: |Mode| -> Msg,
+) {
+    let idx: u64 = match current {
+        .Light => 0u64
+        .Dark => 1u64
+        .Blood => 2u64
+    }
+    segmented_sliding(mut v, key, MODE_PICKER_LABELS, 52.0, idx, t) { i =>
+        match i {
+            1u64 => pick(.Dark)
+            2u64 => pick(.Blood)
+            _ => pick(.Light)
+        }
+    }
+}

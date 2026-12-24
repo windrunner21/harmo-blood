@@ -1,0 +1,635 @@
+// Harmo form controls: Field, TextInput, SearchInput, Checkbox, RadioRow,
+// RadioGroup, Switch, and SettingSwitch.
+namespace harmo
+
+/// Label, optional marker, helper description, and validation error for `harmo.field`.
+pub struct FieldSpec {
+    pub label: str = ""
+    pub optional_label: str = ""
+    pub description: str = ""
+    pub error: str = ""
+}
+
+/// Harmo Field wrapper arranging a control's label, optional marker, control slot,
+/// helper description, and validation error message.
+@inline
+pub fn field<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: FieldSpec,
+    t: Tokens,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_2XS }, |mut v| {
+        if spec.label != "" {
+            v.row("head", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2XS, align: .Center }, |mut v| {
+                v.text(
+                    "label",
+                    spec.label,
+                    v.style(ui.Style {
+                        font: ui.Font.sized(FONT_SM, ui.FACE_MEDIUM)
+                        color: .Some(t.text)
+                    }),
+                )
+                if spec.optional_label != "" {
+                    v.text(
+                        "opt",
+                        spec.optional_label,
+                        v.style(ui.Style {
+                            font: ui.Font.sized(FONT_2XS, ui.FACE_REGULAR)
+                            color: .Some(t.text_tertiary)
+                        }),
+                    )
+                }
+            })
+        }
+        body(mut v)
+        if spec.error != "" {
+            v.text_box(
+                "err",
+                spec.error,
+                .Fill,
+                .Hug,
+                v.style(ui.Style {
+                    font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR)
+                    color: .Some(t.danger)
+                }),
+            )
+        } else if spec.description != "" {
+            v.text_box(
+                "desc",
+                spec.description,
+                .Fill,
+                .Hug,
+                v.style(ui.Style {
+                    font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR)
+                    color: .Some(t.text_tertiary)
+                }),
+            )
+        }
+    })
+}
+
+/// Configuration for `harmo.text_input`.
+pub struct InputSpec {
+    pub label: str = ""
+    pub placeholder: str = ""
+    pub value: str = ""
+    pub description: str = ""
+    pub error: str = ""
+    pub optional_label: str = ""
+}
+
+/// Harmo TextInput: native HarfBuzz/IME single-line field with Harmo control height,
+/// invalid border tint, and optional Field wrapper.
+@inline
+pub fn text_input<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: InputSpec,
+    t: Tokens,
+    send: |move str| -> Msg,
+) {
+    let invalid = spec.error != ""
+    let has_text = spec.value.len() > 0u64
+    let field_st = v.style(ui.Style {
+        bg: .Some(t.bg)
+        border_w: 1.0
+        border: .Some(if invalid { t.danger } else { t.border })
+        hover_border: .Some(if invalid { t.danger } else { t.border_control })
+        radius: RADIUS
+        pad: ui.Insets.xy(10.0, 7.0)
+        font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+        color: .Some(if has_text { t.text } else { t.text_tertiary })
+        caret_ink: .Some(if invalid { t.danger } else { t.primary })
+        shadow_blur: 2.0
+        shadow_dy: 1.0
+        shadow_alpha: if t.mode.is_dark() { 0.0 } else { 0.04 }
+    })
+    let fspec = FieldSpec {
+        label: spec.label.clone()
+        optional_label: spec.optional_label.clone()
+        description: spec.description.clone()
+        error: spec.error.clone()
+    }
+    field(mut v, key, fspec, t) { mut v =>
+        v.field(
+            "input",
+            spec.placeholder,
+            spec.value,
+            ui.FieldSpec { w: .Fill, h: .Fixed { pt: CONTROL_HEIGHT }, style: field_st },
+            |move text| send(move text),
+        )
+    }
+}
+
+/// Configuration for `harmo.search_input`.
+pub struct SearchSpec {
+    pub placeholder: str = "Search..."
+    pub value: str = ""
+    pub shortcut: str = ""
+}
+
+/// Harmo Search field: bordered input shell with live HarfBuzz editing, clear button
+/// when non-empty, and optional monospace `kbd` shortcut chip when empty.
+@inline
+pub fn search_input<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: SearchSpec,
+    t: Tokens,
+    move on_clear: Msg,
+    on_change: |move str| -> Msg,
+) {
+    let has_text = spec.value.len() > 0u64
+    let input_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        border_w: 0.0
+        pad: ui.Insets.xy(2.0, 6.0)
+        font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+        color: .Some(if has_text { t.text } else { t.text_tertiary })
+        caret_ink: .Some(t.primary)
+    })
+
+    v.row(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Fixed { pt: CONTROL_HEIGHT }
+            gap: SPACE_2XS
+            align: .Center
+            style: v.style(ui.Style {
+                bg: .Some(t.bg)
+                border_w: 1.0
+                border: .Some(t.border)
+                hover_border: .Some(t.border_control)
+                radius: RADIUS
+                pad: ui.Insets.xy(10.0, 0.0)
+                shadow_blur: 2.0
+                shadow_dy: 1.0
+                shadow_alpha: if t.mode.is_dark() { 0.0 } else { 0.04 }
+            })
+        },
+        |mut v| {
+            v.text(
+                "glyph",
+                "/",
+                v.style(ui.Style {
+                    font: ui.Font.sized(FONT_XS, ui.FACE_MONO)
+                    text_trim: .Cap
+                    color: .Some(t.text_tertiary)
+                }),
+            )
+            v.field(
+                "field",
+                spec.placeholder,
+                spec.value,
+                ui.FieldSpec { w: .Fill, h: .Fixed { pt: CONTROL_HEIGHT - 4.0 }, style: input_st },
+                |move text| on_change(move text),
+            )
+            if has_text {
+                let clear_id = v.scope_id().child("clear")
+                v.button_box(
+                    "clear",
+                    "×",
+                    .Fixed { pt: 22.0 },
+                    .Fixed { pt: 22.0 },
+                    v.style(ui.Style {
+                        font: ui.Font.aligned(15.0, ui.FACE_REGULAR, .Center)
+                        text_trim: .Cap
+                        bg: .Some(ui.Color.clear())
+                        hover_bg: .Some(t.bg_hover)
+                        pressed_bg: .Some(t.bg_active)
+                        color: .Some(t.text_tertiary)
+                        hover_color: .Some(t.text)
+                        radius: 4.0
+                        pad: ui.Insets.zero()
+                        focus_for: clear_id
+                    }),
+                    move on_clear,
+                )
+            } else {
+                let _ = move on_clear
+                if spec.shortcut != "" {
+                    kbd(mut v, "hint", spec.shortcut, t)
+                }
+            }
+        },
+    )
+}
+
+/// Three-state value for `harmo.checkbox`.
+@derive(Copy, Eq, Show)
+pub enum CheckState { Unchecked, Checked, Indeterminate }
+
+/// Configuration for `harmo.checkbox`.
+pub struct CheckboxSpec {
+    pub label: str
+    pub description: str = ""
+    pub state: CheckState = .Unchecked
+    pub disabled: bool = false
+}
+
+/// Harmo Checkbox: 16x16 crisp rounded indicator with checked, unchecked, and
+/// indeterminate states over one unified accessible hit target.
+pub fn checkbox<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: CheckboxSpec,
+    t: Tokens,
+    move msg: Msg,
+) {
+    let active = !(spec.state is .Unchecked)
+    let checked = spec.state is .Checked
+    let mixed = spec.state is .Indeterminate
+    let row_h: f32 = if spec.description != "" { 42.0 } else { 28.0 }
+
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: row_h } }, |mut v| {
+        let hit_id = v.scope_id().child("hit")
+        if !spec.disabled {
+            v.button_box(
+                "hit",
+                spec.label,
+                .Fill,
+                .Fill,
+                v.style(ui.Style {
+                    font: ui.Font.sized(0.0, 0u8)
+                    bg: .Some(ui.Color.clear())
+                    hover_bg: .Some(t.bg_hover)
+                    pressed_bg: .Some(t.bg_active)
+                    color: .Some(ui.Color.clear())
+                    radius: 6.0
+                }),
+                move msg,
+            )
+            v.describe_switch(checked)
+            if mixed { v.describe(0, "mixed") }
+        } else {
+            let _ = move msg
+        }
+
+        v.row(
+            "content",
+            ui.Box {
+                w: .Fill
+                h: .Fill
+                gap: SPACE_XS
+                align: .Center
+                style: v.style(ui.Style {
+                    pad: ui.Insets.xy(4.0, 0.0)
+                    opacity: if spec.disabled { 0.45 } else { 1.0 }
+                })
+            },
+            |mut v| {
+                v.decorative()
+                v.row(
+                    "box",
+                    ui.Box {
+                        w: .Fixed { pt: 16.0 }
+                        h: .Fixed { pt: 16.0 }
+                        align: .Center
+                        justify: .Center
+                        style: v.style(ui.Style {
+                            radius: RADIUS_SM
+                            border_w: if active { 0.0 } else { 1.5 }
+                            bg: .Some(if active { t.primary_fill } else { t.bg })
+                            border: if active { .None } else { .Some(t.border_control) }
+                            focus_for: hit_id
+                        })
+                    },
+                    |mut v| {
+                        if checked {
+                            v.text(
+                                "check",
+                                "✓",
+                                v.style(ui.Style {
+                                    font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Center)
+                                    text_trim: .Cap
+                                    color: .Some(t.on_primary)
+                                }),
+                            )
+                        } else if mixed {
+                            v.rect(
+                                "dash",
+                                ui.Box {
+                                    w: .Fixed { pt: 8.0 }
+                                    h: .Fixed { pt: 2.0 }
+                                    style: v.style(ui.Style {
+                                        bg: .Some(t.on_primary)
+                                        corners: .Capsule
+                                    })
+                                },
+                            )
+                        }
+                    },
+                )
+                v.col("labels", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }, |mut v| {
+                    v.text_box(
+                        "l",
+                        spec.label,
+                        .Fill,
+                        .Hug,
+                        v.style(ui.Style {
+                            font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+                            color: .Some(t.text)
+                        }),
+                    )
+                    if spec.description != "" {
+                        v.text_box(
+                            "d",
+                            spec.description,
+                            .Fill,
+                            .Hug,
+                            v.style(ui.Style {
+                                font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR)
+                                color: .Some(t.text_tertiary)
+                            }),
+                        )
+                    }
+                })
+            },
+        )
+    })
+}
+
+/// Configuration for `harmo.radio_row`.
+pub struct RadioSpec {
+    pub label: str
+    pub description: str = ""
+    pub selected: bool = false
+    pub disabled: bool = false
+}
+
+/// Single Harmo Radio option sharing one accessible hit target across its indicator ring and label.
+pub fn radio_row<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: RadioSpec,
+    t: Tokens,
+    move msg: Msg,
+) {
+    let row_h: f32 = if spec.description != "" { 42.0 } else { 28.0 }
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: row_h } }, |mut v| {
+        let hit_id = v.scope_id().child("hit")
+        if !spec.disabled {
+            v.button_box(
+                "hit",
+                spec.label,
+                .Fill,
+                .Fill,
+                v.style(ui.Style {
+                    font: ui.Font.sized(0.0, 0u8)
+                    bg: .Some(ui.Color.clear())
+                    hover_bg: .Some(t.bg_hover)
+                    pressed_bg: .Some(t.bg_active)
+                    color: .Some(ui.Color.clear())
+                    radius: 6.0
+                }),
+                move msg,
+            )
+            v.describe(if spec.selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        } else {
+            let _ = move msg
+        }
+
+        v.row(
+            "content",
+            ui.Box {
+                w: .Fill
+                h: .Fill
+                gap: SPACE_XS
+                align: .Center
+                style: v.style(ui.Style {
+                    pad: ui.Insets.xy(4.0, 0.0)
+                    opacity: if spec.disabled { 0.45 } else { 1.0 }
+                })
+            },
+            |mut v| {
+                v.decorative()
+                v.row(
+                    "ring",
+                    ui.Box {
+                        w: .Fixed { pt: 16.0 }
+                        h: .Fixed { pt: 16.0 }
+                        align: .Center
+                        justify: .Center
+                        style: v.style(ui.Style {
+                            corners: .Circle
+                            border_w: if spec.selected { 0.0 } else { 1.5 }
+                            bg: .Some(if spec.selected { t.primary_fill } else { t.bg })
+                            border: if spec.selected { .None } else { .Some(t.border_control) }
+                            focus_for: hit_id
+                        })
+                    },
+                    |mut v| {
+                        if spec.selected {
+                            v.rect(
+                                "dot",
+                                ui.Box {
+                                    w: .Fixed { pt: 6.0 }
+                                    h: .Fixed { pt: 6.0 }
+                                    style: v.style(ui.Style {
+                                        corners: .Circle
+                                        bg: .Some(t.on_primary)
+                                    })
+                                },
+                            )
+                        }
+                    },
+                )
+                v.col("labels", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }, |mut v| {
+                    v.text_box(
+                        "l",
+                        spec.label,
+                        .Fill,
+                        .Hug,
+                        v.style(ui.Style {
+                            font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+                            color: .Some(t.text)
+                        }),
+                    )
+                    if spec.description != "" {
+                        v.text_box(
+                            "d",
+                            spec.description,
+                            .Fill,
+                            .Hug,
+                            v.style(ui.Style {
+                                font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR)
+                                color: .Some(t.text_tertiary)
+                            }),
+                        )
+                    }
+                })
+            },
+        )
+    })
+}
+
+/// Vertical single-selection Harmo RadioGroup with indexed child keys.
+pub fn radio_group<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    labels: [str],
+    selected: u64,
+    t: Tokens,
+    pick: |u64| -> Msg,
+) {
+    if labels.len() == 0u64 { return }
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
+        for i in 0..labels.len() {
+            v.row_ix(i, ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                radio_row(
+                    mut v,
+                    "opt",
+                    RadioSpec { label: labels[i].clone(), selected: i == selected },
+                    t,
+                    pick(i),
+                )
+            })
+        }
+    })
+}
+
+/// Harmo Switch: 44x24 capsule with 20x20 thumb, 2 pt inset, 120fps spring slide, and primary fill.
+pub fn switch_control<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    checked: bool,
+    t: Tokens,
+    move msg: Msg,
+) {
+    let response = ui.motion.SNAP.enter
+    let owner = v.scope_id().child(key)
+    let left_inset: f32 = if checked { SWITCH_WIDTH - SWITCH_THUMB - 2.0 } else { 2.0 }
+    let right_inset: f32 = SWITCH_WIDTH - SWITCH_THUMB - left_inset
+
+    v.stack(key, ui.Box { w: .Fixed { pt: SWITCH_WIDTH }, h: .Fixed { pt: SWITCH_HEIGHT } }, |mut v| {
+        v.stack(
+            "track",
+            ui.Box {
+                w: .Fill
+                h: .Fill
+                style: v.style(ui.Style {
+                    corners: .Capsule
+                    bg: .Some(t.switch_bg)
+                    focus_for: owner
+                })
+            },
+            |mut v| {
+                v.decorative()
+                v.col(
+                    "fill",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fill
+                        style: v.style(ui.Style {
+                            corners: .Capsule
+                            bg: .Some(t.primary_fill)
+                            opacity: if checked { 1.0 } else { 0.0 }
+                            transition: .Curve(response)
+                        })
+                    },
+                    |mut _v| {},
+                )
+                v.col(
+                    "rail",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fill
+                        style: v.style(ui.Style {
+                            pad: ui.Insets { left: left_inset, top: 2.0, right: right_inset, bottom: 2.0 }
+                        })
+                    },
+                    |mut v| {
+                        v.col(
+                            "thumb",
+                            ui.Box {
+                                w: .Fixed { pt: SWITCH_THUMB }
+                                h: .Fixed { pt: SWITCH_THUMB }
+                                style: v.style(ui.Style {
+                                    corners: .Capsule
+                                    bg: .Some(t.switch_thumb)
+                                    transition: .Curve(response)
+                                    shadow_blur: 3.0
+                                    shadow_dy: 1.0
+                                    shadow_alpha: 0.22
+                                })
+                            },
+                            |mut _v| {},
+                        )
+                    },
+                )
+            },
+        )
+        v.button_box(
+            "hit",
+            label,
+            .Fill,
+            .Fill,
+            v.style(ui.Style {
+                font: ui.Font.sized(0.0, 0u8)
+                bg: .Some(ui.Color.clear())
+                color: .Some(ui.Color.clear())
+                corners: .Capsule
+            }),
+            move msg,
+        )
+        v.describe_switch(checked)
+    })
+}
+
+/// Configuration for `harmo.setting_switch`.
+pub struct SettingSpec {
+    pub title: str
+    pub description: str = ""
+    pub checked: bool = false
+}
+
+/// Harmo Settings row: title + description on the left, spring Switch on the right.
+pub fn setting_switch<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: SettingSpec,
+    t: Tokens,
+    move msg: Msg,
+) {
+    v.row(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Hug
+            gap: SPACE_SM
+            align: .Center
+            style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 4.0) })
+        },
+        |mut v| {
+            v.col("text", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
+                v.text_box(
+                    "title",
+                    spec.title,
+                    .Fill,
+                    .Hug,
+                    v.style(ui.Style {
+                        font: ui.Font.sized(FONT_SM, ui.FACE_MEDIUM)
+                        color: .Some(t.text)
+                    }),
+                )
+                if spec.description != "" {
+                    v.text_box(
+                        "desc",
+                        spec.description,
+                        .Fill,
+                        .Hug,
+                        v.style(ui.Style {
+                            font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR)
+                            color: .Some(t.text_tertiary)
+                        }),
+                    )
+                }
+            })
+            switch_control(mut v, "switch", spec.title, spec.checked, t, move msg)
+        },
+    )
+}

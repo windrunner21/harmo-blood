@@ -1,0 +1,9 @@
+// Native desktop GPU entry point for the Harmo Blood Showcase application.
+namespace harmo.showcase
+
+/// Opens the native Vulkan/Metal/D3D12 desktop window hosting the Harmo showcase.
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        ui.run("Harmo — Native Desktop (Blood GPU)", 1220.0, 780.0, Model {}, draw, on)
+    }
+}

@@ -1,0 +1,5 @@
+.blood/
+.deps/
+dist/
+vendor/
+.DS_Store

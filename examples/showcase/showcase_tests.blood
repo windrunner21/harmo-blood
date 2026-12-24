@@ -1,0 +1,89 @@
+// Headless integration and layout-lint tests for the standalone Harmo Blood showcase.
+namespace harmo.showcase
+
+test "showcase navigates all 4 views, filters conversations, validates forms, and stacks toasts" {
+    let sh = ui.Window.headless(.Dark)
+    let m = Model {}
+    let scene = ui.Scene.open<Msg>(256u64, 1220.0, 780.0)
+
+    // Starts in Blood obsidian-and-crimson mode
+    assert m.mode is .Blood
+    assert m.accent is .Red
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    assert sh.core.fb.quads.len() > 25u64
+
+    // Cycle modes Blood -> Light -> Dark -> Blood
+    let cmds = ui.Cmds.new<Msg>()
+    cmds = on(mut m, .CycleMode, move cmds)
+    assert m.mode is .Light && m.accent is .Purple
+    cmds = on(mut m, .CycleMode, move cmds)
+    assert m.mode is .Dark
+    cmds = on(mut m, .CycleMode, move cmds)
+    assert m.mode is .Blood && m.accent is .Red
+
+    // Conversations view: search filter -> empty state -> clear search
+    cmds = on(mut m, .SetPage(.Conversations), move cmds)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    cmds = on(mut m, .SetSearch("nonexistent-xyz"), move cmds)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    cmds = on(mut m, .ClearSearch, move cmds)
+    assert m.search == ""
+
+    // Components gallery: checkbox cycle, radio selection, invalid slug error
+    cmds = on(mut m, .SetPage(.Components), move cmds)
+    cmds = on(mut m, .CycleCheckbox(0u64), move cmds)
+    assert m.checks[0] is .Indeterminate
+    cmds = on(mut m, .SetRoutingPolicy(2u64), move cmds)
+    assert m.routing_policy == 2u64
+    cmds = on(mut m, .SetWorkspaceSlug("ab"), move cmds)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+
+    // Sidebar collapse spring + Alerts view + Drawer + Dialog + 3-toast Sonner deck
+    cmds = on(mut m, .ToggleSidebar, move cmds)
+    assert m.sidebar_collapsed
+    cmds = on(mut m, .SetPage(.Alerts), move cmds)
+    cmds = on(mut m, .OpenDrawer, move cmds)
+    cmds = on(mut m, .SetDraftName("VIP Billing Escalation"), move cmds)
+    cmds = on(mut m, .SaveCustomRule, move cmds)
+    cmds = on(mut m, .PublishChanges, move cmds)
+    cmds = on(mut m, .ExportCsv, move cmds)
+    assert m.toasts.len() == 3u64
+    scene.input_with(mut m, .Tick { now_ns: 32_000_000u64 }, draw, on)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+
+    // Hover over bottom-center toast deck -> fans out
+    scene.input_with(mut m, .Move { x: 610.0, y: 720.0 }, draw, on)
+    scene.input_with(mut m, .Tick { now_ns: 64_000_000u64 }, draw, on)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+
+    // Pause confirmation dialog
+    cmds = on(mut m, .OpenPauseDialog, move cmds)
+    assert m.pause_dialog_open
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    cmds = on(mut m, .ConfirmPauseQueue, move cmds)
+    assert m.queue_paused && m.toasts.len() == 4u64
+    let _ = move cmds
+}
+
+test "showcase passes Blood layout linter with zero findings across all 4 pages and all 3 modes" {
+    let pages: [Page; 4] = [.Overview, .Conversations, .Components, .Alerts]
+    for mode in harmo.ALL_MODES {
+        for page in pages {
+            let win_theme: ui.tokens.Theme = if mode.is_dark() { .Dark } else { .Light }
+            let sh = ui.Window.headless(win_theme)
+            let m = Model {
+                mode
+                accent: if mode is .Blood { .Red } else { .Purple }
+                page
+            }
+            let scene = ui.Scene.open<Msg>(256u64, 1220.0, 780.0)
+            let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+            let findings = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig {})
+            let report = "${mode.label()}/${page} findings=${findings.len()}"
+            for i in 0..findings.len() {
+                report = "${report} | ${findings[i].rule}: ${findings[i].detail}"
+            }
+            assert report == "${mode.label()}/${page} findings=0"
+        }
+    }
+}

@@ -1,0 +1,198 @@
+// Harmo action controls: Button (Primary/Secondary/Tertiary, Default/Small,
+// Destructive, Disabled, Fill) and CloseButton for overlays.
+namespace harmo
+
+/// Visual emphasis level of a Harmo Button.
+@derive(Copy, Eq, Show)
+pub enum ButtonVariant { Primary, Secondary, Tertiary }
+
+/// Vertical sizing tier of a Harmo Button (34 pt default, 29 pt small).
+@derive(Copy, Eq, Show)
+pub enum ButtonSize { Default, Small }
+
+/// Configuration for `harmo.button`.
+@derive(Copy)
+pub struct ButtonSpec {
+    pub variant: ButtonVariant = .Primary
+    pub size: ButtonSize = .Default
+    pub destructive: bool = false
+    pub disabled: bool = false
+    pub fill: bool = false
+}
+
+priv fn resolve_button_palette(
+    spec: ButtonSpec,
+    t: Tokens,
+) -> (ui.Color, ui.Color, ui.Color, ui.Color, ui.Color, ui.Color, f32, f32) {
+    let light_shadow: f32 = if t.mode.is_dark() { 0.0 } else { 0.05 }
+    if spec.destructive {
+        match spec.variant {
+            .Primary => (
+                t.danger_fill,
+                t.danger_fill_hover,
+                t.danger_fill_active,
+                t.on_danger,
+                t.danger_fill,
+                t.danger_fill_hover,
+                1.0,
+                0.0,
+            )
+            .Secondary => (
+                t.bg,
+                t.danger_bg,
+                t.danger_bg,
+                t.danger,
+                t.border,
+                t.danger_border,
+                1.0,
+                light_shadow,
+            )
+            .Tertiary => (
+                ui.Color.clear(),
+                t.danger_bg,
+                t.danger_bg,
+                t.danger,
+                ui.Color.clear(),
+                ui.Color.clear(),
+                0.0,
+                0.0,
+            )
+        }
+    } else {
+        match spec.variant {
+            .Primary => (
+                t.primary_fill,
+                t.primary_fill_hover,
+                t.primary_fill_active,
+                t.on_primary,
+                t.primary_fill,
+                t.primary_fill_hover,
+                1.0,
+                0.0,
+            )
+            .Secondary => (
+                t.bg,
+                t.bg_hover,
+                t.bg_active,
+                t.button_secondary_text,
+                t.border,
+                t.border_control,
+                1.0,
+                light_shadow,
+            )
+            .Tertiary => (
+                ui.Color.clear(),
+                t.bg_hover,
+                t.primary_tint,
+                t.text_secondary,
+                ui.Color.clear(),
+                ui.Color.clear(),
+                0.0,
+                0.0,
+            )
+        }
+    }
+}
+
+/// Harmo Button: 34 pt default / 29 pt small, 8 pt / 6 pt radius, optical cap-height
+/// centering, Primary/Secondary/Tertiary variants, destructive and disabled states.
+pub fn button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    spec: ButtonSpec,
+    t: Tokens,
+    move msg: Msg,
+) {
+    let h: f32 = match spec.size {
+        .Default => CONTROL_HEIGHT
+        .Small => CONTROL_HEIGHT_SM
+    }
+    let font_pt: f32 = match spec.size {
+        .Default => FONT_SM
+        .Small => FONT_XS
+    }
+    let radius: f32 = match spec.size {
+        .Default => RADIUS
+        .Small => 6.0
+    }
+    let pad = match spec.size {
+        .Default => ui.Insets.xy(12.0, 6.0)
+        .Small => ui.Insets.xy(10.0, 4.0)
+    }
+    let (bg, hover_bg, pressed_bg, fg, border, hover_border, border_w, shadow_a) =
+        resolve_button_palette(spec, t)
+    let w: ui.Sizing = if spec.fill { .Fill } else { .Hug }
+
+    if spec.disabled {
+        let _ = move msg
+        v.row(
+            key,
+            ui.Box {
+                w
+                h: .Fixed { pt: h }
+                align: .Center
+                justify: .Center
+                style: v.style(ui.Style {
+                    bg: .Some(bg)
+                    border_w
+                    border: .Some(border)
+                    radius
+                    pad
+                    opacity: 0.45
+                })
+            },
+            |mut v| {
+                v.text(
+                    "label",
+                    label,
+                    v.style(ui.Style {
+                        font: ui.Font.aligned(font_pt, ui.FACE_MEDIUM, .Center)
+                        text_trim: .Cap
+                        color: .Some(fg)
+                    }),
+                )
+            },
+        )
+        return
+    }
+
+    let id = v.scope_id().child(key)
+    let st = v.style(ui.Style {
+        font: ui.Font.aligned(font_pt, ui.FACE_MEDIUM, .Center)
+        text_trim: .Cap
+        bg: .Some(bg)
+        hover_bg: .Some(hover_bg)
+        pressed_bg: .Some(pressed_bg)
+        color: .Some(fg)
+        border_w
+        border: .Some(border)
+        hover_border: .Some(hover_border)
+        pressed_border: .Some(hover_border)
+        radius
+        pad
+        shadow_blur: if shadow_a > 0.0 { 2.0 } else { 0.0 }
+        shadow_dy: if shadow_a > 0.0 { 1.0 } else { 0.0 }
+        shadow_alpha: shadow_a
+        focus_for: id
+    })
+    v.button_box(key, label, w, .Fixed { pt: h }, st, move msg)
+}
+
+/// Compact 28x28 square close button ("×") for Dialogs and Drawers, optically centered.
+pub fn close_button<Msg>(mut v: ui.View<Msg>, key: str, t: Tokens, move msg: Msg) {
+    let id = v.scope_id().child(key)
+    let st = v.style(ui.Style {
+        font: ui.Font.aligned(17.0, ui.FACE_REGULAR, .Center)
+        text_trim: .Cap
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(t.bg_hover)
+        pressed_bg: .Some(t.bg_active)
+        color: .Some(t.text_tertiary)
+        hover_color: .Some(t.text)
+        radius: 6.0
+        pad: ui.Insets.zero()
+        focus_for: id
+    })
+    v.button_box(key, "×", .Fixed { pt: 28.0 }, .Fixed { pt: 28.0 }, st, move msg)
+}

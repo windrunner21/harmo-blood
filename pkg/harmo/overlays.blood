@@ -1,0 +1,187 @@
+// Harmo modal overlays: centered Dialog and edge-docked right Drawer.
+namespace harmo
+
+priv fn overlay_scrim(t: Tokens) -> ui.Color {
+    if t.mode is .Blood {
+        ui.Color.srgb(0u8, 0u8, 0u8, 0.72)
+    } else if t.mode.is_dark() {
+        ui.Color.srgb(20u8, 21u8, 27u8, 0.62)
+    } else {
+        ui.Color.srgb(20u8, 21u8, 27u8, 0.40)
+    }
+}
+
+/// Harmo Modal Dialog with dimmed scrim, Escape & backdrop close, and POP spring entrance.
+@inline
+pub fn dialog<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    open: bool,
+    title: str,
+    t: Tokens,
+    move on_close: Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    if !open {
+        let _ = move on_close
+        return
+    }
+    v.stack(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Fill
+            style: v.style(ui.Style {
+                overlay: true
+                blocks_input: true
+                bg: .Some(overlay_scrim(t))
+                fade_enter: true
+                fade_exit: true
+            })
+        },
+        |mut v| {
+            v.rect(
+                "backdrop",
+                ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) },
+            )
+            v.on_click(on_close.clone())
+            v.decorative()
+
+            v.col("center", ui.Box.fill(), |mut v| {
+                v.spacer("top", .Fixed { pt: 0.0 }, .Fill)
+                v.row("mid", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                    v.spacer("left", .Fill, .Fixed { pt: 0.0 })
+                    v.col(
+                        "panel",
+                        ui.Box {
+                            w: .Fixed { pt: 440.0 }
+                            h: .Hug
+                            gap: SPACE_SM
+                            style: v.style(ui.Style {
+                                overlay: true
+                                blocks_input: true
+                                bg: .Some(t.bg)
+                                border_w: 1.0
+                                border: .Some(t.border)
+                                radius: 12.0
+                                pad: ui.Insets.all(SPACE_MD)
+                                shadow_blur: 24.0
+                                shadow_dy: 10.0
+                                shadow_alpha: if t.mode.is_dark() { 0.60 } else { 0.18 }
+                                fade_enter: true
+                                fade_exit: true
+                                enter_dy: 10.0
+                                transition: .Curve(ui.motion.POP.enter)
+                            })
+                        },
+                        |mut v| {
+                            v.describe_dialog()
+                            v.key(.Escape, ui.Mods {}, on_close.clone())
+                            v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                                v.text(
+                                    "title",
+                                    title,
+                                    v.style(ui.Style {
+                                        font: ui.Font.sized(FONT_LG, ui.FACE_SEMIBOLD)
+                                        color: .Some(t.text)
+                                    }),
+                                )
+                                v.space()
+                                close_button(mut v, "x", t, on_close.clone())
+                            })
+                            body(mut v)
+                        },
+                    )
+                    v.spacer("right", .Fill, .Fixed { pt: 0.0 })
+                })
+                v.spacer("bot", .Fixed { pt: 0.0 }, .Fill)
+            })
+        },
+    )
+}
+
+/// Harmo Right Drawer: full-height edge panel with dimmed scrim, Escape & backdrop close,
+/// and SETTLE spring transitions.
+@inline
+pub fn drawer<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    open: bool,
+    title: str,
+    width: f32,
+    t: Tokens,
+    move on_close: Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    if !open {
+        let _ = move on_close
+        return
+    }
+    v.stack(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Fill
+            style: v.style(ui.Style {
+                overlay: true
+                blocks_input: true
+                bg: .Some(overlay_scrim(t))
+                fade_enter: true
+                fade_exit: true
+            })
+        },
+        |mut v| {
+            v.rect(
+                "backdrop",
+                ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) },
+            )
+            v.on_click(on_close.clone())
+            v.decorative()
+
+            v.row("anchor", ui.Box.fill(), |mut v| {
+                v.spacer("left", .Fill, .Fixed { pt: 0.0 })
+                v.col(
+                    "panel",
+                    ui.Box {
+                        w: .Fixed { pt: width }
+                        h: .Fill
+                        gap: SPACE_SM
+                        style: v.style(ui.Style {
+                            overlay: true
+                            blocks_input: true
+                            bg: .Some(t.bg)
+                            border_w: 1.0
+                            border: .Some(t.border)
+                            radii: .Some(ui.CornerRadii.new(12.0, 0.0, 0.0, 12.0))
+                            pad: ui.Insets.all(SPACE_MD)
+                            shadow_blur: 28.0
+                            shadow_dy: 0.0
+                            shadow_alpha: if t.mode.is_dark() { 0.65 } else { 0.22 }
+                            fade_enter: true
+                            fade_exit: true
+                            transition: .Curve(ui.motion.SETTLE.enter)
+                        })
+                    },
+                    |mut v| {
+                        v.describe_dialog()
+                        v.key(.Escape, ui.Mods {}, on_close.clone())
+                        v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                            v.text(
+                                "title",
+                                title,
+                                v.style(ui.Style {
+                                    font: ui.Font.sized(FONT_LG, ui.FACE_SEMIBOLD)
+                                    color: .Some(t.text)
+                                }),
+                            )
+                            v.space()
+                            close_button(mut v, "x", t, on_close.clone())
+                        })
+                        divider(mut v, "d-head", t)
+                        body(mut v)
+                    },
+                )
+            })
+        },
+    )
+}

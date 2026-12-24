@@ -1,0 +1,259 @@
+// Exhaustive unit and headless layout-lint tests for the Harmo Blood component kit.
+namespace harmo
+
+@derive(Eq)
+priv enum KitMsg {
+    Noop
+    Click
+    Input(str)
+    Pick(u64)
+    SetAccent(Accent)
+    SetMode(Mode)
+    Dismiss(u64)
+}
+
+priv struct KitState {
+    pub mode: Mode = .Blood
+    pub accent: Accent = .Red
+    pub tab: u64 = 0u64
+    pub radio: u64 = 1u64
+    pub check: CheckState = .Indeterminate
+    pub collapsed: bool = false
+    pub query: str = "billing"
+    pub drawer_open: bool = false
+    pub dialog_open: bool = false
+    pub toasts: Vec<ToastEntry> = []
+}
+
+priv const KIT_TABS: [str; 2] = ["General", "Security"]
+priv const KIT_TAB_W: [f32; 2] = [80.0, 80.0]
+priv const KIT_RADIOS: [str; 3] = ["Round robin", "Least busy", "Manual"]
+priv const KIT_COLS: [ui.GridTrack; 3] = [.Fr { n: 2.0 }, .Fr { n: 1.0 }, .Fixed { pt: 90.0 }]
+priv const KIT_HEADERS: [str; 3] = ["ITEM", "STATUS", "PRIORITY"]
+
+priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
+    let t = Tokens.resolve(s.mode, s.accent)
+    v.stack("root", ui.Box.fill(), |mut v| {
+        v.row(
+            "shell",
+            ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg) }) },
+            |mut v| {
+                sidebar(
+                    mut v,
+                    "sb",
+                    SidebarSpec { brand: "Harmo", collapsed: s.collapsed },
+                    t,
+                    .Click,
+                ) { mut v =>
+                    sidebar_section_label(mut v, "sec", "WORKSPACE", s.collapsed, t)
+                    sidebar_item(
+                        mut v,
+                        "n1",
+                        SidebarItemSpec {
+                            label: "Overview"
+                            glyph: "◈"
+                            badge: "3"
+                            active: true
+                            collapsed: s.collapsed
+                        },
+                        t,
+                        .Click,
+                    )
+                }
+                v.col(
+                    "main",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fill
+                        gap: SPACE_SM
+                        style: v.style(ui.Style { pad: ui.Insets.all(SPACE_SM) })
+                    },
+                    |mut v| {
+                        v.row("top", ui.Box { w: .Fill, h: .Hug, gap: SPACE_XS, align: .Center }, |mut v| {
+                            accent_swatches(mut v, "sw", s.accent, t) { a => .SetAccent(a) }
+                            v.space()
+                            mode_picker(mut v, "mp", s.mode, t) { m => .SetMode(m) }
+                        })
+                        tabs_sliding(mut v, "tabs", KIT_TABS, KIT_TAB_W, s.tab, t) { i => .Pick(i) }
+                        stat_group(mut v, "sg", t) { mut v =>
+                            stat_tile(
+                                mut v,
+                                "st1",
+                                StatSpec { label: "Tickets", value: "1,284", trend: "+12%", caption: "Last 7d" },
+                                t,
+                            )
+                            stat_tile(
+                                mut v,
+                                "st2",
+                                StatSpec { label: "Latency", value: "4m 12s", trend: "-18%", caption: "Median" },
+                                t,
+                            )
+                        }
+                        banner_with_action(
+                            mut v,
+                            "ban",
+                            BannerSpec { kind: .Warning, message: "SLA nearing threshold.", action_label: "Review" },
+                            t,
+                            .Click,
+                        )
+                        v.row("cols", ui.Box { w: .Fill, h: .Hug, gap: SPACE_SM, align: .Start }, |mut v| {
+                            v.col("left", ui.Box { w: .Fill, h: .Hug, gap: SPACE_XS }, |mut v| {
+                                section(
+                                    mut v,
+                                    "sec",
+                                    SectionSpec { title: "Controls", description: "Interactive form primitives." },
+                                    t,
+                                    |mut v| {
+                                        kbd(mut v, "k1", "⌘K", t)
+                                        badge(mut v, "b1", "v0.1", .Accent, t)
+                                    },
+                                    |mut v| {
+                                        card(mut v, "c1", .Raised, t) { mut v =>
+                                            search_input(
+                                                mut v,
+                                                "search",
+                                                SearchSpec { placeholder: "Filter...", value: s.query.clone(), shortcut: "/" },
+                                                t,
+                                                .Click,
+                                                |move txt| .Input(move txt),
+                                            )
+                                            text_input(
+                                                mut v,
+                                                "ti",
+                                                InputSpec {
+                                                    label: "Workspace"
+                                                    placeholder: "acme"
+                                                    value: "harmo-native"
+                                                    optional_label: "Optional"
+                                                    description: "Unique slug for this client."
+                                                },
+                                                t,
+                                                |move txt| .Input(move txt),
+                                            )
+                                            checkbox(
+                                                mut v,
+                                                "cb",
+                                                CheckboxSpec { label: "Auto-sync tokens", state: s.check },
+                                                t,
+                                                .Click,
+                                            )
+                                            radio_group(mut v, "rg", KIT_RADIOS, s.radio, t) { i => .Pick(i) }
+                                            setting_switch(
+                                                mut v,
+                                                "swr",
+                                                SettingSpec {
+                                                    title: "Smart triage"
+                                                    description: "Route VIP threads immediately."
+                                                    checked: true
+                                                },
+                                                t,
+                                                .Click,
+                                            )
+                                            meter(mut v, "m", 0.68, t)
+                                        }
+                                    },
+                                )
+                            })
+                            v.col("right", ui.Box { w: .Fill, h: .Hug, gap: SPACE_XS }, |mut v| {
+                                card(mut v, "c2", .Tinted, t) { mut v =>
+                                    v.row("row", ui.Box { w: .Fill, h: .Hug, gap: SPACE_XS, align: .Center }, |mut v| {
+                                        avatar(mut v, "av1", AvatarSpec { initials: "IH", size: 28.0 }, t)
+                                        status(mut v, "st", "Healthy", .Success, true, t)
+                                        tag(mut v, "tg", "Blood", .Some(t.primary), t)
+                                        button(
+                                            mut v,
+                                            "dis",
+                                            "Disabled",
+                                            ButtonSpec { variant: .Secondary, size: .Small, disabled: true },
+                                            t,
+                                            .Noop,
+                                        )
+                                    })
+                                    table_header(mut v, "th", KIT_HEADERS, KIT_COLS, t)
+                                    divider(mut v, "td", t)
+                                    table_row(mut v, "tr1", KIT_COLS, false, t) { mut v =>
+                                        v.text_box(
+                                            "n",
+                                            "Billing export",
+                                            .Fill,
+                                            .Hug,
+                                            v.style(ui.Style { font: ui.Font.sized(FONT_SM, ui.FACE_MEDIUM), color: .Some(t.text) }),
+                                        )
+                                        status(mut v, "s", "Open", .Info, false, t)
+                                        badge(mut v, "p", "High", .Danger, t)
+                                    }
+                                }
+                                empty_state(
+                                    mut v,
+                                    "es",
+                                    EmptyStateSpec {
+                                        title: "No archived items"
+                                        description: "Archived threads appear here once resolved."
+                                        action_label: "Reset"
+                                    },
+                                    t,
+                                    .Click,
+                                )
+                            })
+                        })
+                    },
+                )
+            },
+        )
+        dialog(mut v, "dlg", s.dialog_open, "Confirm", t, .Click) { mut v =>
+            v.text("body", "Proceed with update?", v.style(ui.Style { color: .Some(t.text_secondary) }))
+        }
+        drawer(mut v, "drw", s.drawer_open, "Details", 340.0, t, .Click) { mut v =>
+            v.text("body", "Drawer content.", v.style(ui.Style { color: .Some(t.text_secondary) }))
+        }
+        toaster_stack(mut v, "tst", s.toasts.view_of(), t, .Noop) { id => .Dismiss(id) }
+    })
+}
+
+test "tokens resolve cleanly across all 3 modes and all 8 accents" {
+    let b = Tokens.blood()
+    assert b.mode is .Blood
+    assert b.accent is .Red
+    assert b.mode.is_dark()
+    assert Mode.Light.next() is .Dark
+    assert Mode.Dark.next() is .Blood
+    assert Mode.Blood.next() is .Light
+
+    for m in ALL_MODES {
+        for a in ALL_ACCENTS {
+            let t = Tokens.resolve(m, a)
+            assert t.mode == m
+            assert t.accent == a
+            if m is .Light {
+                assert !t.mode.is_dark()
+                assert t.shadow_alpha_sm < 0.2
+            } else {
+                assert t.mode.is_dark()
+                assert t.shadow_alpha_sm >= 0.4
+            }
+        }
+    }
+}
+
+test "full Harmo component kit renders with zero layout lint findings across Light, Dark, and Blood modes" {
+    for m in ALL_MODES {
+        let win_theme: ui.tokens.Theme = if m.is_dark() { .Dark } else { .Light }
+        let sh = ui.Window.headless(win_theme)
+        let state = KitState {
+            mode: m
+            accent: if m is .Blood { .Red } else { .Purple }
+            toasts: [
+                ToastEntry { id: 1u64, kind: .Success, title: "Saved", description: "Tokens synced." },
+                ToastEntry { id: 2u64, kind: .Info, title: "Exported", description: "CSV ready." },
+            ]
+        }
+        let scene = ui.Scene.open<KitMsg>(256u64, 1280.0, 820.0)
+        let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+        let findings = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig {})
+        let report = "mode=${m.label()} findings=${findings.len()}"
+        for i in 0..findings.len() {
+            report = "${report} | ${findings[i].rule}: ${findings[i].detail}"
+        }
+        assert report == "mode=${m.label()} findings=0"
+    }
+}

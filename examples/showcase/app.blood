@@ -1,0 +1,977 @@
+// Harmo Native Desktop Showcase built strictly over `harmo`'s public API.
+// Highlights Blood's obsidian-and-crimson aesthetic alongside Harmo Light and Dark:
+//   - Collapsible spring Sidebar rail (`[` toggles collapse)
+//   - Overview dashboard (KPI Stat tray, Banner, Settings switches, spring Meter, Channel health)
+//   - Conversations view (Search input, Segmented filter, Data Table, Empty State)
+//   - Components gallery (Field validation, 3-state Checkbox, RadioGroup, Buttons, Badges, Avatars, Kbd)
+//   - Alerts view + Right Drawer + Modal Dialog + Sonner-style stacked GPU Toaster
+namespace harmo.showcase
+
+/// Active navigation view in the desktop sidebar.
+@derive(Copy, Eq, Show)
+pub enum Page { Overview, Conversations, Components, Alerts }
+
+/// Application messages handled by `on`.
+@derive(Eq)
+pub enum Msg {
+    Noop
+    SetMode(harmo.Mode)
+    CycleMode
+    SetAccent(harmo.Accent)
+    SetPage(Page)
+    ToggleSidebar
+    SetPeriod(u64)
+    ToggleRule(u64)
+    SetSearch(str)
+    ClearSearch
+    SetTicketFilter(u64)
+    CycleCheckbox(u64)
+    SetRoutingPolicy(u64)
+    SetWorkspaceSlug(str)
+    SendTemplate
+    PublishChanges
+    ExportCsv
+    OpenPauseDialog
+    ClosePauseDialog
+    ConfirmPauseQueue
+    OpenDrawer
+    CloseDrawer
+    SetDraftName(str)
+    SetDraftDesc(str)
+    SaveCustomRule
+    DismissToast(u64)
+}
+
+@derive(Copy, Eq)
+priv enum ToastKind {
+    TemplateSent
+    Published
+    Exported
+    QueuePaused
+    QueueResumed
+    RuleAdded
+}
+
+priv struct Ticket {
+    pub initials: str
+    pub accent: harmo.Accent
+    pub customer: str
+    pub subject: str
+    pub status_label: str
+    pub status_kind: harmo.StatusKind
+    pub priority: str
+    pub priority_tone: harmo.BadgeTone
+    pub sla: str
+    pub is_open: bool
+}
+
+/// Complete state for the Harmo Blood desktop showcase.
+pub struct Model {
+    pub mode: harmo.Mode = .Blood
+    pub accent: harmo.Accent = .Red
+    pub page: Page = .Overview
+    pub sidebar_collapsed: bool = false
+    pub period: u64 = 0u64
+    pub rules: [bool; 3] = [true, true, false]
+    pub custom_rule_enabled: bool = false
+    pub custom_rule_name: str = ""
+    pub custom_rule_desc: str = ""
+    pub search: str = ""
+    pub ticket_filter: u64 = 0u64
+    pub checks: [harmo.CheckState; 3] = [.Checked, .Indeterminate, .Unchecked]
+    pub routing_policy: u64 = 0u64
+    pub workspace_slug: str = "acme-support"
+    pub queue_paused: bool = false
+    pub open_tickets: u64 = 37u64
+    pub pause_dialog_open: bool = false
+    pub drawer_open: bool = false
+    pub draft_name: str = ""
+    pub draft_desc: str = ""
+    pub toasts: Vec<harmo.ToastEntry> = []
+    pub toast_seq: u64 = 0u64
+}
+
+priv const PERIOD_LABELS: [str; 3] = ["7d", "30d", "90d"]
+priv const FILTER_LABELS: [str; 3] = ["All", "Open", "Resolved"]
+priv const ROUTING_LABELS: [str; 3] = [
+    "Round robin across online agents",
+    "Least busy with matching language",
+    "Manual queue triage",
+]
+priv const RULE_TITLES: [str; 3] = [
+    "Auto-assign incoming",
+    "Smart replies",
+    "Quiet hours digest",
+]
+priv const RULE_DESCS: [str; 3] = [
+    "Route new conversations to available agents.",
+    "Suggest drafts from your help center.",
+    "Batch low-priority alerts overnight.",
+]
+priv const TICKET_HEADERS: [str; 5] = ["CUSTOMER", "CONVERSATION", "STATUS", "PRIORITY", "SLA"]
+priv const TICKET_COLS: [ui.GridTrack; 5] = [
+    .Fr { n: 1.5 },
+    .Fr { n: 2.3 },
+    .Fixed { pt: 112.0 },
+    .Fixed { pt: 88.0 },
+    .Fixed { pt: 64.0 },
+]
+
+priv fn sample_tickets() -> [Ticket; 5] {
+    [
+        Ticket {
+            initials: "SR"
+            accent: .Purple
+            customer: "Sam Rivera"
+            subject: "SSO SAML certificate rotation"
+            status_label: "Open"
+            status_kind: .Info
+            priority: "Urgent"
+            priority_tone: .Danger
+            sla: "14m"
+            is_open: true
+        },
+        Ticket {
+            initials: "AK"
+            accent: .Teal
+            customer: "Amina K."
+            subject: "Invoice VAT ID missing on Q4 PDF"
+            status_label: "Waiting"
+            status_kind: .Warning
+            priority: "High"
+            priority_tone: .Warning
+            sla: "42m"
+            is_open: true
+        },
+        Ticket {
+            initials: "DL"
+            accent: .Blue
+            customer: "Devon Lin"
+            subject: "Webhook signature mismatch in staging"
+            status_label: "Open"
+            status_kind: .Info
+            priority: "High"
+            priority_tone: .Accent
+            sla: "1h 10m"
+            is_open: true
+        },
+        Ticket {
+            initials: "MP"
+            accent: .Green
+            customer: "Maya Patel"
+            subject: "Upgrade annual seat bundle to 50"
+            status_label: "Resolved"
+            status_kind: .Success
+            priority: "Normal"
+            priority_tone: .Neutral
+            sla: "Done"
+            is_open: false
+        },
+        Ticket {
+            initials: "JT"
+            accent: .Pink
+            customer: "Jonas Lind"
+            subject: "Export audit logs as NDJSON"
+            status_label: "Resolved"
+            status_kind: .Success
+            priority: "Low"
+            priority_tone: .Neutral
+            sla: "Done"
+            is_open: false
+        },
+    ]
+}
+
+priv fn page_title(p: Page) -> str {
+    match p {
+        .Overview => "Support overview"
+        .Conversations => "Conversations"
+        .Components => "Component gallery"
+        .Alerts => "Active alerts"
+    }
+}
+
+priv fn period_stats(period: u64, open_tickets: u64) -> (str, str, str, str, str) {
+    match period {
+        1u64 => ("5,412", "+9%", "3m 48s", "-22%", "${open_tickets}")
+        2u64 => ("16,890", "+15%", "4m 05s", "-14%", "${open_tickets}")
+        _ => ("1,284", "+12%", "4m 12s", "-18%", "${open_tickets}")
+    }
+}
+
+priv fn toast_copy(kind: ToastKind, custom_name: str) -> (harmo.StatusKind, str, str) {
+    match kind {
+        .TemplateSent => (.Success, "Template sent", "3 priority threads notified via WhatsApp.")
+        .Published => (.Success, "Changes published", "Workspace rules are live across all channels.")
+        .Exported => (.Info, "Export started", "Your 90-day conversation CSV is ready.")
+        .QueuePaused => (.Warning, "Queue paused", "Incoming tickets wait until you resume.")
+        .QueueResumed => (.Success, "Queue resumed", "Agents are receiving new chats again.")
+        .RuleAdded => (.Success, "Rule saved", "${custom_name} is now active.")
+    }
+}
+
+priv fn matches_ticket(tk: Ticket, query: str, filter: u64) -> bool {
+    if filter == 1u64 && !tk.is_open { return false }
+    if filter == 2u64 && tk.is_open { return false }
+    let q = std.text.ascii_lower_str(query.trim())
+    if q.len() == 0u64 { return true }
+    std.text.ascii_lower_str(tk.customer).contains(q)
+        || std.text.ascii_lower_str(tk.subject).contains(q)
+        || std.text.ascii_lower_str(tk.priority).contains(q)
+        || std.text.ascii_lower_str(tk.status_label).contains(q)
+}
+
+priv fn draw_overview(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
+    let has_custom = s.custom_rule_name.len() > 0u64
+    let total_rules: u64 = if has_custom { 4u64 } else { 3u64 }
+    let active_rules: u64 =
+        (if s.rules[0] { 1u64 } else { 0u64 })
+        + (if s.rules[1] { 1u64 } else { 0u64 })
+        + (if s.rules[2] { 1u64 } else { 0u64 })
+        + (if has_custom && s.custom_rule_enabled { 1u64 } else { 0u64 })
+    let coverage: f32 = active_rules.to_f32() / total_rules.to_f32()
+    let section_title_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_BASE, ui.FACE_MEDIUM)
+        color: .Some(t.text)
+    })
+    let muted_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
+        color: .Some(t.text_tertiary)
+    })
+
+    let (tickets_val, tickets_trend, resp_val, resp_trend, open_val) = period_stats(s.period, s.open_tickets)
+    harmo.stat_group(mut v, "stats", t) { mut v =>
+        harmo.stat_tile(
+            mut v,
+            "tickets",
+            harmo.StatSpec { label: "Tickets", value: tickets_val, trend: tickets_trend, caption: "Total for this period" },
+            t,
+        )
+        harmo.stat_tile(
+            mut v,
+            "response",
+            harmo.StatSpec { label: "First response", value: resp_val, trend: resp_trend, caption: "Median, in working hours" },
+            t,
+        )
+        harmo.stat_tile(
+            mut v,
+            "open",
+            harmo.StatSpec { label: "Open now", value: open_val, trend: "Live", caption: "Across all channels" },
+            t,
+        )
+    }
+
+    harmo.banner_with_action(
+        mut v,
+        "reply-banner",
+        harmo.BannerSpec {
+            kind: .Warning
+            message: "The 24-hour reply window closes in 18m for 3 priority conversations."
+            action_label: "Send template"
+        },
+        t,
+        .SendTemplate,
+    )
+
+    v.row("grid", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Start }, |mut v| {
+        v.col("left-col", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+            harmo.card(mut v, "rules-card", .Raised, t) { mut v =>
+                v.row("head", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                    v.text("h", "Automation rules", section_title_st)
+                    v.space()
+                    v.text("count", "${active_rules} of ${total_rules} active", muted_st)
+                    harmo.button(
+                        mut v,
+                        "new-rule",
+                        "+ New rule",
+                        harmo.ButtonSpec { variant: .Secondary, size: .Small },
+                        t,
+                        .OpenDrawer,
+                    )
+                })
+                harmo.meter(mut v, "coverage", coverage, t)
+                harmo.divider(mut v, "d-top", t)
+                for i in 0..3u64 {
+                    if i > 0u64 { harmo.divider(mut v, "d-${i}", t) }
+                    harmo.setting_switch(
+                        mut v,
+                        "rule-${i}",
+                        harmo.SettingSpec {
+                            title: RULE_TITLES[i].clone()
+                            description: RULE_DESCS[i].clone()
+                            checked: s.rules[i]
+                        },
+                        t,
+                        .ToggleRule(i),
+                    )
+                }
+                if has_custom {
+                    harmo.divider(mut v, "d-custom", t)
+                    harmo.setting_switch(
+                        mut v,
+                        "rule-custom",
+                        harmo.SettingSpec {
+                            title: s.custom_rule_name.clone()
+                            description: if s.custom_rule_desc.len() > 0u64 { s.custom_rule_desc.clone() } else { "Custom workspace rule." }
+                            checked: s.custom_rule_enabled
+                        },
+                        t,
+                        .ToggleRule(3u64),
+                    )
+                }
+            }
+        })
+
+        v.col("right-col", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
+            harmo.card(mut v, "health-card", .Tinted, t) { mut v =>
+                v.row("hrow", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                    v.text("h", "Channel health", section_title_st)
+                    v.space()
+                    v.row("team", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }, |mut v| {
+                        harmo.avatar(mut v, "a1", harmo.AvatarSpec { initials: "IH", size: 24.0, accent: .Some(.Red) }, t)
+                        harmo.avatar(mut v, "a2", harmo.AvatarSpec { initials: "SR", size: 24.0, accent: .Some(.Blue) }, t)
+                        harmo.avatar(mut v, "a3", harmo.AvatarSpec { initials: "AK", size: 24.0, accent: .Some(.Teal) }, t)
+                    })
+                })
+                v.row("statuses", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                    harmo.status(mut v, "wa", "WhatsApp", .Success, true, t)
+                    harmo.status(mut v, "mail", "Email", .Info, true, t)
+                    harmo.status(mut v, "sms", "SMS", .Warning, true, t)
+                })
+                v.row("tags", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
+                    harmo.tag(mut v, "t1", "Billing", .Some(t.status_success), t)
+                    harmo.tag(mut v, "t2", "Priority", .Some(t.status_warning), t)
+                    harmo.tag(mut v, "t3", "VIP", .Some(t.primary), t)
+                })
+                v.text_box("note", "All 3 channels connected · 99.98% delivery.", .Fill, .Hug, muted_st)
+            }
+
+            harmo.card(mut v, "actions-card", .Raised, t) { mut v =>
+                v.text("h", "Workspace actions", section_title_st)
+                v.text_box("sub", "Changes apply immediately across connected channels.", .Fill, .Hug, muted_st)
+                v.row("btns", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                    harmo.button(
+                        mut v,
+                        "publish",
+                        "Publish changes",
+                        harmo.ButtonSpec { variant: .Primary, size: .Default },
+                        t,
+                        .PublishChanges,
+                    )
+                    harmo.button(
+                        mut v,
+                        "export",
+                        "Export CSV",
+                        harmo.ButtonSpec { variant: .Secondary, size: .Default },
+                        t,
+                        .ExportCsv,
+                    )
+                    v.space()
+                    harmo.button(
+                        mut v,
+                        "pause",
+                        if s.queue_paused { "Resume queue" } else { "Pause queue" },
+                        harmo.ButtonSpec { variant: .Secondary, size: .Default, destructive: !s.queue_paused },
+                        t,
+                        if s.queue_paused { .ConfirmPauseQueue } else { .OpenPauseDialog },
+                    )
+                })
+            }
+        })
+    })
+}
+
+priv fn draw_conversations(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
+    let tickets = sample_tickets()
+    let shown: u64 = 0u64
+    for i in 0..tickets.len() {
+        if matches_ticket(tickets[i], s.search, s.ticket_filter) { shown += 1u64 }
+    }
+    let name_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_MEDIUM)
+        color: .Some(t.text)
+    })
+    let subj_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
+        color: .Some(t.text_secondary)
+    })
+    let sla_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MONO)
+        color: .Some(t.text_tertiary)
+    })
+
+    harmo.section(
+        mut v,
+        "conv-sec",
+        harmo.SectionSpec {
+            title: "Incoming queue"
+            description: "Filter live conversations by customer, topic, status, or priority."
+        },
+        t,
+        |mut v| {
+            harmo.badge(mut v, "cnt", "${shown} shown", .Accent, t)
+        },
+        |mut v| {
+            v.row("toolbar", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                v.col("sbox", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                    harmo.search_input(
+                        mut v,
+                        "q",
+                        harmo.SearchSpec { placeholder: "Filter tickets by name or topic...", value: s.search.clone(), shortcut: "/" },
+                        t,
+                        .ClearSearch,
+                        |move txt| .SetSearch(move txt),
+                    )
+                })
+                harmo.segmented_sliding(mut v, "tf", FILTER_LABELS, 68.0, s.ticket_filter, t) { idx => .SetTicketFilter(idx) }
+            })
+
+            if shown == 0u64 {
+                harmo.empty_state(
+                    mut v,
+                    "empty",
+                    harmo.EmptyStateSpec {
+                        icon: "/"
+                        title: "No matching conversations"
+                        description: "No tickets match \"${s.search}\" in this filter view. Clear your search to see the full queue."
+                        action_label: "Clear search"
+                    },
+                    t,
+                    .ClearSearch,
+                )
+            } else {
+                v.col(
+                    "table-frame",
+                    ui.Box {
+                        w: .Fill
+                        h: .Hug
+                        gap: 0.0
+                        style: v.style(ui.Style {
+                            bg: .Some(t.bg)
+                            border_w: 1.0
+                            border: .Some(t.border)
+                            radius: harmo.RADIUS
+                            clip_children: true
+                        })
+                    },
+                    |mut v| {
+                        harmo.table_header(mut v, "th", TICKET_HEADERS, TICKET_COLS, t)
+                        for i in 0..tickets.len() {
+                            let tk = tickets[i]
+                            if !matches_ticket(tk, s.search, s.ticket_filter) { continue }
+                            harmo.divider(mut v, "td-${i}", t)
+                            harmo.table_row(mut v, "tr-${i}", TICKET_COLS, false, t) { mut v =>
+                                v.row("cust", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
+                                    harmo.avatar(mut v, "av", harmo.AvatarSpec { initials: tk.initials.clone(), size: 24.0, accent: .Some(tk.accent) }, t)
+                                    v.text_box("nm", tk.customer, .Fill, .Hug, name_st)
+                                })
+                                v.text_box("sb", tk.subject, .Fill, .Hug, subj_st)
+                                harmo.status(mut v, "st", tk.status_label, tk.status_kind, false, t)
+                                harmo.badge(mut v, "pr", tk.priority, tk.priority_tone, t)
+                                v.text_box("sl", tk.sla, .Fill, .Hug, sla_st)
+                            }
+                        }
+                    },
+                )
+            }
+        },
+    )
+}
+
+priv fn draw_components(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
+    let title_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_BASE, ui.FACE_MEDIUM)
+        color: .Some(t.text)
+    })
+    let slug_err: str = if s.workspace_slug.len() < 3u64 {
+        "Slug must be at least 3 characters."
+    } else {
+        ""
+    }
+
+    v.row("gal-grid", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Start }, |mut v| {
+        v.col("g-left", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
+            harmo.card(mut v, "forms-card", .Raised, t) { mut v =>
+                v.text("h", "Form inputs & validation", title_st)
+                harmo.text_input(
+                    mut v,
+                    "slug",
+                    harmo.InputSpec {
+                        label: "Workspace slug"
+                        placeholder: "e.g. acme-support"
+                        value: s.workspace_slug.clone()
+                        optional_label: "Required"
+                        description: "Clear below 3 chars to preview invalid Field error state."
+                        error: slug_err
+                    },
+                    t,
+                    |move txt| .SetWorkspaceSlug(move txt),
+                )
+                harmo.divider(mut v, "d1", t)
+                harmo.field(
+                    mut v,
+                    "cb-field",
+                    harmo.FieldSpec { label: "Notification checkboxes", description: "Click any row to cycle Checked / Indeterminate / Unchecked." },
+                    t,
+                ) { mut v =>
+                    harmo.checkbox(mut v, "c0", harmo.CheckboxSpec { label: "Desktop native alerts", state: s.checks[0] }, t, .CycleCheckbox(0u64))
+                    harmo.checkbox(mut v, "c1", harmo.CheckboxSpec { label: "Channel webhooks (mixed)", state: s.checks[1] }, t, .CycleCheckbox(1u64))
+                    harmo.checkbox(mut v, "c2", harmo.CheckboxSpec { label: "Weekly SLA digest", state: s.checks[2] }, t, .CycleCheckbox(2u64))
+                }
+            }
+        })
+
+        v.col("g-right", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
+            harmo.card(mut v, "radio-card", .Raised, t) { mut v =>
+                harmo.field(
+                    mut v,
+                    "r-field",
+                    harmo.FieldSpec { label: "Routing policy", description: "Single-selection Harmo RadioGroup." },
+                    t,
+                ) { mut v =>
+                    harmo.radio_group(mut v, "rg", ROUTING_LABELS, s.routing_policy, t) { i => .SetRoutingPolicy(i) }
+                }
+            }
+
+            harmo.card(mut v, "kit-card", .Tinted, t) { mut v =>
+                v.text("h", "Buttons, badges, avatars & kbd", title_st)
+                v.row("b-row", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
+                    harmo.button(mut v, "b1", "Primary", harmo.ButtonSpec { variant: .Primary, size: .Small }, t, .PublishChanges)
+                    harmo.button(mut v, "b2", "Secondary", harmo.ButtonSpec { variant: .Secondary, size: .Small }, t, .ExportCsv)
+                    harmo.button(mut v, "b3", "Tertiary", harmo.ButtonSpec { variant: .Tertiary, size: .Small }, t, .SendTemplate)
+                    harmo.button(mut v, "b4", "Delete", harmo.ButtonSpec { variant: .Primary, size: .Small, destructive: true }, t, .OpenPauseDialog)
+                    harmo.button(mut v, "b5", "Disabled", harmo.ButtonSpec { variant: .Secondary, size: .Small, disabled: true }, t, .Noop)
+                })
+                v.row("bd-row", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
+                    harmo.badge(mut v, "bg1", "Neutral", .Neutral, t)
+                    harmo.badge(mut v, "bg2", "Accent", .Accent, t)
+                    harmo.badge(mut v, "bg3", "Success", .Success, t)
+                    harmo.badge(mut v, "bg4", "Warning", .Warning, t)
+                    harmo.badge(mut v, "bg5", "Danger", .Danger, t)
+                })
+                v.row("ak-row", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                    harmo.avatar(mut v, "av1", harmo.AvatarSpec { initials: "IH", size: 28.0 }, t)
+                    harmo.avatar(mut v, "av2", harmo.AvatarSpec { initials: "BL", size: 28.0, accent: .Some(.Red) }, t)
+                    harmo.avatar(mut v, "av3", harmo.AvatarSpec { initials: "UI", size: 28.0, accent: .Some(.Blue) }, t)
+                    v.space()
+                    harmo.kbd(mut v, "k1", "1-4", t)
+                    harmo.kbd(mut v, "k2", "[", t)
+                    harmo.kbd(mut v, "k3", "T", t)
+                    harmo.kbd(mut v, "k4", "Esc", t)
+                })
+            }
+        })
+    })
+}
+
+priv fn draw_alerts(mut v: ui.View<Msg>, t: harmo.Tokens) {
+    harmo.section(
+        mut v,
+        "alerts-sec",
+        harmo.SectionSpec {
+            title: "Active incidents & toaster deck"
+            description: "Trigger multiple toasts and hover the bottom deck to inspect 120fps Sonner fan-out."
+        },
+        t,
+        |mut v| {
+            harmo.button(mut v, "t-pub", "+ Success toast", harmo.ButtonSpec { variant: .Primary, size: .Small }, t, .PublishChanges)
+            harmo.button(mut v, "t-exp", "+ Info toast", harmo.ButtonSpec { variant: .Secondary, size: .Small }, t, .ExportCsv)
+        },
+        |mut v| {
+            harmo.card(mut v, "alerts-card", .Raised, t) { mut v =>
+                v.row("a1", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                    harmo.status(mut v, "s1", "SMS delivery latency elevated (+420ms)", .Warning, false, t)
+                    v.space()
+                    harmo.tag(mut v, "tg1", "Carrier", .Some(t.status_warning), t)
+                })
+                harmo.divider(mut v, "d1", t)
+                v.row("a2", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                    harmo.status(mut v, "s2", "WhatsApp webhook verified", .Success, false, t)
+                    v.space()
+                    harmo.tag(mut v, "tg2", "Healthy", .Some(t.status_success), t)
+                })
+                harmo.divider(mut v, "d2", t)
+                v.row("a3", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                    harmo.status(mut v, "s3", "EU-West Vulkan worker pool nominal (120fps)", .Info, false, t)
+                    v.space()
+                    harmo.badge(mut v, "bg3", "0.2ms frame", .Accent, t)
+                })
+            }
+        },
+    )
+}
+
+/// Renders one complete frame of the Harmo Blood desktop showcase.
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let t = harmo.Tokens.resolve(s.mode, s.accent)
+
+    if !s.drawer_open && !s.pause_dialog_open {
+        v.key(.Char { ch: 't' }, ui.Mods {}, .CycleMode)
+        v.key(.Char { ch: '[' }, ui.Mods {}, .ToggleSidebar)
+        v.key(.Char { ch: '1' }, ui.Mods {}, .SetPage(.Overview))
+        v.key(.Char { ch: '2' }, ui.Mods {}, .SetPage(.Conversations))
+        v.key(.Char { ch: '3' }, ui.Mods {}, .SetPage(.Components))
+        v.key(.Char { ch: '4' }, ui.Mods {}, .SetPage(.Alerts))
+    }
+
+    let muted_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
+        color: .Some(t.text_tertiary)
+    })
+    let body_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
+        color: .Some(t.text_secondary)
+    })
+
+    v.stack("frame", ui.Box.fill(), |mut v| {
+        v.row(
+            "shell",
+            ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: v.style(ui.Style { bg: .Some(t.bg) }) },
+            |mut v| {
+                // Left collapsible desktop sidebar
+                harmo.sidebar(
+                    mut v,
+                    "sidebar",
+                    harmo.SidebarSpec {
+                        brand: "Harmo"
+                        brand_mark: "H"
+                        collapsed: s.sidebar_collapsed
+                    },
+                    t,
+                    .ToggleSidebar,
+                ) { mut v =>
+                    harmo.sidebar_section_label(mut v, "sec-main", "WORKSPACE", s.sidebar_collapsed, t)
+                    harmo.sidebar_item(
+                        mut v,
+                        "nav-overview",
+                        harmo.SidebarItemSpec {
+                            label: "Overview"
+                            glyph: "◈"
+                            active: s.page is .Overview
+                            collapsed: s.sidebar_collapsed
+                        },
+                        t,
+                        .SetPage(.Overview),
+                    )
+                    harmo.sidebar_item(
+                        mut v,
+                        "nav-conv",
+                        harmo.SidebarItemSpec {
+                            label: "Conversations"
+                            glyph: "≡"
+                            badge: "${s.open_tickets}"
+                            active: s.page is .Conversations
+                            collapsed: s.sidebar_collapsed
+                        },
+                        t,
+                        .SetPage(.Conversations),
+                    )
+                    harmo.sidebar_item(
+                        mut v,
+                        "nav-comp",
+                        harmo.SidebarItemSpec {
+                            label: "Components"
+                            glyph: "⊞"
+                            badge: "27"
+                            active: s.page is .Components
+                            collapsed: s.sidebar_collapsed
+                        },
+                        t,
+                        .SetPage(.Components),
+                    )
+                    harmo.sidebar_item(
+                        mut v,
+                        "nav-alerts",
+                        harmo.SidebarItemSpec {
+                            label: "Alerts"
+                            glyph: "!"
+                            badge: "2"
+                            active: s.page is .Alerts
+                            collapsed: s.sidebar_collapsed
+                        },
+                        t,
+                        .SetPage(.Alerts),
+                    )
+                    v.spacer("sb-push", .Fixed { pt: 0.0 }, .Fill)
+                    if !s.sidebar_collapsed {
+                        harmo.divider(mut v, "sb-div", t)
+                        v.row(
+                            "sb-user",
+                            ui.Box {
+                                w: .Fill
+                                h: .Hug
+                                gap: harmo.SPACE_2XS
+                                align: .Center
+                                style: v.style(ui.Style { pad: ui.Insets.xy(4.0, 4.0) })
+                            },
+                            |mut v| {
+                                harmo.avatar(mut v, "me", harmo.AvatarSpec { initials: "IH", size: 28.0 }, t)
+                                v.col("meta", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }, |mut v| {
+                                    v.text_box(
+                                        "nm",
+                                        "Imran Hajiyev",
+                                        .Fill,
+                                        .Hug,
+                                        v.style(ui.Style { font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MEDIUM), color: .Some(t.text) }),
+                                    )
+                                    v.text_box("rl", "harmo-blood v0.1", .Fill, .Hug, muted_st)
+                                })
+                            },
+                        )
+                    }
+                }
+
+                // Main desktop content pane
+                v.col(
+                    "page",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fill
+                        gap: harmo.SPACE_SM
+                        style: v.style(ui.Style { pad: ui.Insets.xy(harmo.SPACE_MD, harmo.SPACE_SM) })
+                    },
+                    |mut v| {
+                        // Top bar: page title + status + accent swatches + Light/Dark/Blood picker
+                        v.row("header", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                            v.row("title-group", ui.Box { w: .Hug, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                                v.text(
+                                    "title",
+                                    page_title(s.page),
+                                    v.style(ui.Style {
+                                        font: ui.Font.sized(harmo.FONT_LG, ui.FACE_SEMIBOLD)
+                                        color: .Some(t.text)
+                                    }),
+                                )
+                                harmo.status(
+                                    mut v,
+                                    "sys-status",
+                                    if s.queue_paused { "Queue paused" } else { "All systems operational" },
+                                    if s.queue_paused { .Warning } else { .Success },
+                                    true,
+                                    t,
+                                )
+                            })
+                            v.space()
+                            harmo.accent_swatches(mut v, "accents", s.accent, t) { a => .SetAccent(a) }
+                            harmo.mode_picker(mut v, "mode", s.mode, t) { m => .SetMode(m) }
+                        })
+
+                        if s.page is .Overview {
+                            v.row("sub-bar", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                                harmo.badge(
+                                    mut v,
+                                    "ed",
+                                    if s.mode is .Blood { "BLOOD EDITION" } else { "HARMO NATIVE" },
+                                    .Accent,
+                                    t,
+                                )
+                                v.space()
+                                harmo.segmented_sliding(mut v, "period", PERIOD_LABELS, 42.0, s.period, t) { idx => .SetPeriod(idx) }
+                            })
+                        }
+
+                        harmo.divider(mut v, "head-rule", t)
+
+                        match s.page {
+                            .Overview => draw_overview(s, mut v, t)
+                            .Conversations => draw_conversations(s, mut v, t)
+                            .Components => draw_components(s, mut v, t)
+                            .Alerts => draw_alerts(mut v, t)
+                        }
+
+                        // Pinned native desktop status bar
+                        v.spacer("bottom-push", .Fixed { pt: 0.0 }, .Fill)
+                        harmo.divider(mut v, "foot-rule", t)
+                        v.row("status-bar", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Center }, |mut v| {
+                            v.text(
+                                "meta",
+                                "HARMO NATIVE · BLOOD GPU · ${s.mode.label()} / ${s.accent.label()}",
+                                v.style(ui.Style {
+                                    font: ui.Font.sized(harmo.FONT_3XS, ui.FACE_MONO)
+                                    color: .Some(t.text_tertiary)
+                                }),
+                            )
+                            v.space()
+                            v.row("hints", ui.Box { w: .Hug, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
+                                harmo.kbd(mut v, "k-nav", "1-4", t)
+                                v.text("l-nav", "views", muted_st)
+                                harmo.kbd(mut v, "k-sb", "[", t)
+                                v.text("l-sb", "sidebar", muted_st)
+                                harmo.kbd(mut v, "k-th", "T", t)
+                                v.text("l-th", "mode", muted_st)
+                            })
+                        })
+                    },
+                )
+            },
+        )
+
+        // Right Drawer: Create a new Automation Rule
+        harmo.drawer(mut v, "rule-drawer", s.drawer_open, "New automation rule", 380.0, t, .CloseDrawer) { mut v =>
+            v.text_box(
+                "intro",
+                "Add a rule to this workspace. Press Escape or click outside to close.",
+                .Fill,
+                .Hug,
+                body_st,
+            )
+            harmo.text_input(
+                mut v,
+                "name-field",
+                harmo.InputSpec {
+                    label: "Rule name"
+                    placeholder: "e.g. Escalate VIP billing"
+                    value: s.draft_name.clone()
+                },
+                t,
+                |move text| .SetDraftName(move text),
+            )
+            harmo.text_input(
+                mut v,
+                "desc-field",
+                harmo.InputSpec {
+                    label: "Description"
+                    placeholder: "What this rule does when triggered"
+                    value: s.draft_desc.clone()
+                    optional_label: "Optional"
+                },
+                t,
+                |move text| .SetDraftDesc(move text),
+            )
+            v.spacer("fill", .Fixed { pt: 0.0 }, .Fill)
+            harmo.divider(mut v, "d-foot", t)
+            v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, justify: .End }, |mut v| {
+                harmo.button(mut v, "cancel", "Cancel", harmo.ButtonSpec { variant: .Secondary }, t, .CloseDrawer)
+                harmo.button(mut v, "save", "Save rule", harmo.ButtonSpec { variant: .Primary }, t, .SaveCustomRule)
+            })
+        }
+
+        // Modal Dialog: Confirm Pause Queue
+        harmo.dialog(mut v, "pause-dialog", s.pause_dialog_open, "Pause incoming queue?", t, .ClosePauseDialog) { mut v =>
+            v.text_box(
+                "desc",
+                "New conversations will queue up without alerting agents until you resume. Existing active chats stay open.",
+                .Fill,
+                .Hug,
+                body_st,
+            )
+            v.row(
+                "foot",
+                ui.Box {
+                    w: .Fill
+                    h: .Hug
+                    gap: harmo.SPACE_XS
+                    justify: .End
+                    style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } })
+                },
+                |mut v| {
+                    harmo.button(mut v, "keep", "Cancel", harmo.ButtonSpec { variant: .Secondary }, t, .ClosePauseDialog)
+                    harmo.button(
+                        mut v,
+                        "confirm",
+                        "Pause queue",
+                        harmo.ButtonSpec { variant: .Primary, destructive: true },
+                        t,
+                        .ConfirmPauseQueue,
+                    )
+                },
+            )
+        }
+
+        // Sonner-style Stacked Harmo Toaster
+        harmo.toaster_stack(mut v, "toaster", s.toasts.view_of(), t, .Noop) { id => .DismissToast(id) }
+    })
+}
+
+priv fn push_toast(mut s: Model, mut cmds: ui.Cmds<Msg>, kind: ToastKind) {
+    let (status, title, description) = toast_copy(kind, s.custom_rule_name)
+    s.toast_seq += 1u64
+    let id = s.toast_seq
+    loop {
+        if s.toasts.len() < 5u64 { break }
+        s.toasts.drop_front(1u64)
+    }
+    s.toasts.push(harmo.ToastEntry { id, kind: status, title, description })
+    cmds.after(std.time.millis(5500), .DismissToast(id))
+}
+
+priv fn next_check_state(st: harmo.CheckState) -> harmo.CheckState {
+    match st {
+        .Unchecked => .Checked
+        .Checked => .Indeterminate
+        .Indeterminate => .Unchecked
+    }
+}
+
+/// Pure Elm-style state reducer for the Harmo Blood desktop showcase.
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Noop => {}
+        .SetMode(m) => {
+            s.mode = m
+            if m is .Blood { s.accent = .Red }
+            else if m is .Light && s.accent is .Red { s.accent = .Purple }
+        }
+        .CycleMode => {
+            let next = s.mode.next()
+            s.mode = next
+            if next is .Blood { s.accent = .Red }
+            else if next is .Light && s.accent is .Red { s.accent = .Purple }
+        }
+        .SetAccent(a) => s.accent = a
+        .SetPage(p) => s.page = p
+        .ToggleSidebar => s.sidebar_collapsed = !s.sidebar_collapsed
+        .SetPeriod(idx) => s.period = idx
+        .ToggleRule(i) => {
+            if i < 3u64 { s.rules[i] = !s.rules[i] }
+            else if i == 3u64 { s.custom_rule_enabled = !s.custom_rule_enabled }
+        }
+        .SetSearch(q) => s.search = move q
+        .ClearSearch => s.search = ""
+        .SetTicketFilter(f) => s.ticket_filter = f
+        .CycleCheckbox(i) => {
+            if i < 3u64 { s.checks[i] = next_check_state(s.checks[i]) }
+        }
+        .SetRoutingPolicy(i) => s.routing_policy = i
+        .SetWorkspaceSlug(slug) => s.workspace_slug = move slug
+        .SendTemplate => {
+            if s.open_tickets > 3u64 { s.open_tickets -= 3u64 }
+            push_toast(mut s, mut cmds, .TemplateSent)
+        }
+        .PublishChanges => push_toast(mut s, mut cmds, .Published)
+        .ExportCsv => push_toast(mut s, mut cmds, .Exported)
+        .OpenPauseDialog => s.pause_dialog_open = true
+        .ClosePauseDialog => s.pause_dialog_open = false
+        .ConfirmPauseQueue => {
+            s.pause_dialog_open = false
+            s.queue_paused = !s.queue_paused
+            push_toast(mut s, mut cmds, if s.queue_paused { .QueuePaused } else { .QueueResumed })
+        }
+        .OpenDrawer => {
+            s.drawer_open = true
+            if s.draft_name.len() == 0u64 { s.draft_name = "Escalate VIP billing" }
+            if s.draft_desc.len() == 0u64 { s.draft_desc = "Notify lead within 5 minutes." }
+        }
+        .CloseDrawer => s.drawer_open = false
+        .SetDraftName(text) => s.draft_name = move text
+        .SetDraftDesc(text) => s.draft_desc = move text
+        .SaveCustomRule => {
+            if s.draft_name.len() > 0u64 {
+                s.custom_rule_name = s.draft_name.clone()
+                s.custom_rule_desc = s.draft_desc.clone()
+                s.custom_rule_enabled = true
+                s.drawer_open = false
+                push_toast(mut s, mut cmds, .RuleAdded)
+            }
+        }
+        .DismissToast(id) => {
+            for i in 0..s.toasts.len() {
+                if s.toasts[i].id == id {
+                    let _ = s.toasts.try_remove(i)
+                    break
+                }
+            }
+        }
+    }
+    move cmds
+}

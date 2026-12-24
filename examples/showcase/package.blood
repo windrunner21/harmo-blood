@@ -1,0 +1,29 @@
+/// Runnable native desktop showcase consuming `harmo` as a standalone package.
+Package {
+    name: "harmo.showcase"
+    version: "0.1.0"
+    entry: "harmo.showcase.main"
+    caps: []
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep { name: "harmo" }
+    ]
+    batches: [
+        Batch {
+            name: "harmo.showcase"
+            marks: [.Leaf]
+            include: ["examples/showcase/*.blood"]
+            exclude: ["examples/showcase/*_tests.blood"]
+        }
+        Batch {
+            name: "tests"
+            marks: [.Test, .Leaf]
+            include: ["examples/showcase/*_tests.blood"]
+        }
+    ]
+}

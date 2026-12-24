@@ -1,0 +1,399 @@
+// Harmo navigation components: sliding Tabs, sliding SegmentedControl, and
+// collapsible desktop Sidebar navigation rail.
+namespace harmo
+
+/// Harmo Tabs with a 120fps physics-spring sliding underline (`v.spring` on GLIDE).
+/// Fixed-width tab slots let the underline glide smoothly across tabs with zero jitter.
+pub fn tabs_sliding<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    labels: [str],
+    widths: [f32],
+    active: u64,
+    t: Tokens,
+    pick: |u64| -> Msg,
+) {
+    let gap: f32 = SPACE_XS
+    let target_x: f32 = 0.0
+    for i in 0..active {
+        if i < widths.len() { target_x += widths[i] + gap }
+    }
+    let target_w: f32 = if active < widths.len() { widths[active] } else { 80.0 }
+    let x = ui.nonneg_f32(v.spring("${key}-x", target_x, ui.motion.GLIDE))
+    let w = ui.nonneg_f32(v.spring("${key}-w", target_w, ui.motion.SNAP))
+
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 }, |mut v| {
+        v.row("list", ui.Box { w: .Fill, h: .Hug, gap, align: .End }, |mut v| {
+            for i in 0..labels.len() {
+                let selected = i == active
+                let ink = if selected { t.primary } else { t.text_secondary }
+                let hover_bg = if selected { t.primary_tint } else { t.bg_hover }
+                let tab_w: f32 = if i < widths.len() { widths[i] } else { 80.0 }
+                v.col_ix(i, ui.Box { w: .Fixed { pt: tab_w }, h: .Hug }, |mut v| {
+                    let owner = v.scope_id().child("tab")
+                    v.button_box(
+                        "tab",
+                        labels[i],
+                        .Fill,
+                        .Fixed { pt: 30.0 },
+                        v.style(ui.Style {
+                            font: ui.Font.aligned(FONT_SM, ui.FACE_MEDIUM, .Center)
+                            text_trim: .Cap
+                            pad: ui.Insets.xy(0.0, 6.0)
+                            radius: RADIUS_SM
+                            bg: .Some(ui.Color.clear())
+                            hover_bg: .Some(hover_bg)
+                            pressed_bg: .Some(hover_bg)
+                            color: .Some(ink)
+                            hover_color: .Some(if selected { t.primary } else { t.text })
+                            focus_for: owner
+                        }),
+                        pick(i),
+                    )
+                    v.describe(if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                })
+            }
+        })
+        v.stack("track", ui.Box { w: .Fill, h: .Fixed { pt: 3.0 } }, |mut v| {
+            v.row(
+                "ind-wrap",
+                ui.Box {
+                    w: .Fill
+                    h: .Fill
+                    style: v.style(ui.Style { pad: ui.Insets { left: x, top: 1.0, right: 0.0, bottom: 0.0 } })
+                },
+                |mut v| {
+                    v.decorative()
+                    v.rect(
+                        "bar",
+                        ui.Box {
+                            w: .Fixed { pt: w }
+                            h: .Fixed { pt: 2.0 }
+                            style: v.style(ui.Style { bg: .Some(t.primary), radius: 1.0 })
+                        },
+                    )
+                },
+            )
+        })
+    })
+}
+
+/// Harmo Segmented Control with a smooth 120fps spring-gliding active pill.
+pub fn segmented_sliding<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    labels: [str],
+    item_w: f32,
+    active: u64,
+    t: Tokens,
+    pick: |u64| -> Msg,
+) {
+    let gap: f32 = 4.0
+    let count = labels.len()
+    let total_w = item_w * count.to_f32() + gap * (if count > 0u64 { (count - 1u64).to_f32() } else { 0.0 }) + 4.0
+    let target_x = active.to_f32() * (item_w + gap)
+    let pill_x = ui.nonneg_f32(v.spring("${key}-x", target_x, ui.motion.GLIDE))
+
+    v.stack(
+        key,
+        ui.Box {
+            w: .Fixed { pt: total_w }
+            h: .Fixed { pt: CONTROL_HEIGHT_SM + 2.0 }
+            style: v.style(ui.Style {
+                bg: .Some(t.bg_secondary)
+                border_w: 1.0
+                border: .Some(t.border)
+                radius: RADIUS
+                pad: ui.Insets.all(2.0)
+            })
+        },
+        |mut v| {
+            v.row(
+                "pill-wrap",
+                ui.Box {
+                    w: .Fill
+                    h: .Fill
+                    style: v.style(ui.Style { pad: ui.Insets { left: pill_x, top: 0.0, right: 0.0, bottom: 0.0 } })
+                },
+                |mut v| {
+                    v.decorative()
+                    v.rect(
+                        "pill",
+                        ui.Box {
+                            w: .Fixed { pt: item_w }
+                            h: .Fill
+                            style: v.style(ui.Style {
+                                bg: .Some(t.bg)
+                                border_w: 1.0
+                                border: .Some(t.primary)
+                                radius: 6.0
+                                shadow_blur: 2.0
+                                shadow_dy: 1.0
+                                shadow_alpha: if t.mode.is_dark() { 0.25 } else { 0.06 }
+                            })
+                        },
+                    )
+                },
+            )
+            v.row("opts", ui.Box { w: .Fill, h: .Fill, gap, align: .Center }, |mut v| {
+                for i in 0..count {
+                    let selected = i == active
+                    v.col_ix(i, ui.Box { w: .Fixed { pt: item_w }, h: .Fill }, |mut v| {
+                        let owner = v.scope_id().child("opt")
+                        v.button_box(
+                            "opt",
+                            labels[i],
+                            .Fill,
+                            .Fill,
+                            v.style(ui.Style {
+                                font: ui.Font.aligned(FONT_XS, ui.FACE_MEDIUM, .Center)
+                                text_trim: .Cap
+                                bg: .Some(ui.Color.clear())
+                                hover_bg: .Some(if selected { ui.Color.clear() } else { t.bg_hover })
+                                color: .Some(if selected { t.primary } else { t.text_secondary })
+                                radius: 6.0
+                                pad: ui.Insets.zero()
+                                focus_for: owner
+                            }),
+                            pick(i),
+                        )
+                        v.describe(if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                    })
+                }
+            })
+        },
+    )
+}
+
+/// Configuration for `harmo.sidebar`.
+pub struct SidebarSpec {
+    pub brand: str
+    pub brand_mark: str = "H"
+    pub collapsed: bool = false
+    pub expanded_width: f32 = 216.0
+    pub collapsed_width: f32 = 60.0
+}
+
+/// Collapsible desktop Harmo Sidebar rail with spring-animated width, brand header,
+/// collapse toggle button, and vertical body slot for groups and `sidebar_item` rows.
+@inline
+pub fn sidebar<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: SidebarSpec,
+    t: Tokens,
+    move on_toggle: Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let target_w: f32 = if spec.collapsed { spec.collapsed_width } else { spec.expanded_width }
+    let width = ui.nonneg_f32(v.spring("${key}-w", target_w, ui.motion.GLIDE))
+
+    v.row(key, ui.Box { w: .Fixed { pt: width }, h: .Fill, gap: 0.0 }, |mut v| {
+        v.col(
+            "rail",
+            ui.Box {
+                w: .Fill
+                h: .Fill
+                gap: SPACE_XS
+                style: v.style(ui.Style {
+                    bg: .Some(t.bg_secondary)
+                    pad: ui.Insets.xy(SPACE_XS, SPACE_SM)
+                    clip_children: true
+                })
+            },
+            |mut v| {
+                v.row(
+                    "head",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fixed { pt: 32.0 }
+                        gap: SPACE_2XS
+                        align: .Center
+                        justify: if spec.collapsed { .Center } else { .Start }
+                    },
+                    |mut v| {
+                        if !spec.collapsed {
+                            v.row(
+                                "mark",
+                                ui.Box {
+                                    w: .Fixed { pt: 24.0 }
+                                    h: .Fixed { pt: 24.0 }
+                                    align: .Center
+                                    justify: .Center
+                                    style: v.style(ui.Style {
+                                        bg: .Some(t.primary_fill)
+                                        radius: 6.0
+                                    })
+                                },
+                                |mut v| {
+                                    v.decorative()
+                                    v.text(
+                                        "m",
+                                        spec.brand_mark,
+                                        v.style(ui.Style {
+                                            font: ui.Font.aligned(FONT_XS, ui.FACE_BOLD, .Center)
+                                            text_trim: .Cap
+                                            color: .Some(t.on_primary)
+                                        }),
+                                    )
+                                },
+                            )
+                            v.text(
+                                "brand",
+                                spec.brand,
+                                v.style(ui.Style {
+                                    font: ui.Font.sized(FONT_SM, ui.FACE_SEMIBOLD)
+                                    text_trim: .Cap
+                                    color: .Some(t.text)
+                                }),
+                            )
+                            v.space()
+                        }
+                        let toggle_id = v.scope_id().child("toggle")
+                        v.button_box(
+                            "toggle",
+                            if spec.collapsed { "»" } else { "«" },
+                            .Fixed { pt: 28.0 },
+                            .Fixed { pt: 28.0 },
+                            v.style(ui.Style {
+                                font: ui.Font.aligned(FONT_SM, ui.FACE_MEDIUM, .Center)
+                                text_trim: .Cap
+                                bg: .Some(ui.Color.clear())
+                                hover_bg: .Some(t.bg_hover)
+                                pressed_bg: .Some(t.bg_active)
+                                color: .Some(t.text_tertiary)
+                                hover_color: .Some(t.text)
+                                radius: 6.0
+                                pad: ui.Insets.zero()
+                                focus_for: toggle_id
+                            }),
+                            move on_toggle,
+                        )
+                    },
+                )
+                divider(mut v, "d-head", t)
+                body(mut v)
+            },
+        )
+        v.rect(
+            "border",
+            ui.Box {
+                w: .Fixed { pt: 1.0 }
+                h: .Fill
+                style: v.style(ui.Style { bg: .Some(t.border), corners: .Sharp })
+            },
+        )
+    })
+}
+
+/// Subtle uppercase group heading inside a `harmo.sidebar` (hidden while collapsed).
+pub fn sidebar_section_label<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    collapsed: bool,
+    t: Tokens,
+) {
+    if collapsed { return }
+    v.row(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Hug
+            style: v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 8.0, right: 8.0, bottom: 2.0 } })
+        },
+        |mut v| {
+            v.text(
+                "t",
+                label,
+                v.style(ui.Style {
+                    font: ui.Font.sized(FONT_3XS, ui.FACE_SEMIBOLD)
+                    color: .Some(t.text_tertiary)
+                }),
+            )
+        },
+    )
+}
+
+/// Configuration for `harmo.sidebar_item`.
+pub struct SidebarItemSpec {
+    pub label: str
+    pub glyph: str = "•"
+    pub badge: str = ""
+    pub active: bool = false
+    pub collapsed: bool = false
+}
+
+/// Interactive navigation row inside `harmo.sidebar`, showing icon glyph + label + optional
+/// trailing count badge (or centered glyph alone when collapsed).
+pub fn sidebar_item<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: SidebarItemSpec,
+    t: Tokens,
+    move msg: Msg,
+) {
+    let row_bg = if spec.active { t.primary_tint } else { ui.Color.clear() }
+    let ink = if spec.active { t.primary } else { t.text_secondary }
+    let hover_bg = if spec.active { t.primary_tint } else { t.bg_hover }
+
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: 34.0 } }, |mut v| {
+        let hit_id = v.scope_id().child("hit")
+        v.button_box(
+            "hit",
+            spec.label,
+            .Fill,
+            .Fill,
+            v.style(ui.Style {
+                font: ui.Font.sized(0.0, 0u8)
+                bg: .Some(row_bg)
+                hover_bg: .Some(hover_bg)
+                pressed_bg: .Some(t.bg_active)
+                color: .Some(ui.Color.clear())
+                radius: 6.0
+                focus_for: hit_id
+            }),
+            move msg,
+        )
+        v.describe(if spec.active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+
+        v.row(
+            "inner",
+            ui.Box {
+                w: .Fill
+                h: .Fill
+                gap: SPACE_XS
+                align: .Center
+                justify: if spec.collapsed { .Center } else { .Start }
+                style: v.style(ui.Style { pad: ui.Insets.xy(if spec.collapsed { 0.0 } else { 10.0 }, 0.0) })
+            },
+            |mut v| {
+                v.decorative()
+                v.text(
+                    "g",
+                    spec.glyph,
+                    v.style(ui.Style {
+                        font: ui.Font.aligned(FONT_XS, ui.FACE_MONO, .Center)
+                        text_trim: .Cap
+                        color: .Some(ink)
+                    }),
+                )
+                if !spec.collapsed {
+                    v.text(
+                        "l",
+                        spec.label,
+                        v.style(ui.Style {
+                            font: ui.Font.sized(FONT_SM, if spec.active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+                            text_trim: .Cap
+                            color: .Some(ink)
+                        }),
+                    )
+                    v.space()
+                    if spec.badge != "" {
+                        badge(mut v, "b", spec.badge, if spec.active { .Accent } else { .Neutral }, t)
+                    }
+                }
+            },
+        )
+    })
+}

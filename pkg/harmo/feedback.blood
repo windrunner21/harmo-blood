@@ -1,0 +1,376 @@
+// Harmo feedback components: spring Meter, Banner with action, and Sonner-style
+// stacked GPU Toaster.
+namespace harmo
+
+/// Harmo Meter: full-width responsive progress bar animated by Blood's GLIDE spring.
+pub fn meter<Msg>(mut v: ui.View<Msg>, key: str, ratio: f32, t: Tokens) {
+    let clamped = ui.clamp01(v.spring("${key}-val", ui.clamp01(ratio), ui.motion.GLIDE))
+    let rest = 1.0 - clamped
+    let cols: [ui.GridTrack; 2] = if clamped <= 0.001 {
+        [.Fixed { pt: 0.0 }, .Fr { n: 1.0 }]
+    } else if rest <= 0.001 {
+        [.Fr { n: 1.0 }, .Fixed { pt: 0.0 }]
+    } else {
+        [.Fr { n: clamped }, .Fr { n: rest }]
+    }
+    v.grid(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Fixed { pt: 6.0 }
+            style: v.style(ui.Style {
+                bg: .Some(t.border)
+                corners: .Capsule
+                clip_children: true
+            })
+        },
+        cols,
+        |mut v| {
+            v.decorative()
+            v.col(
+                "fill",
+                ui.Box {
+                    w: .Fill
+                    h: .Fixed { pt: 6.0 }
+                    style: v.style(ui.Style {
+                        bg: .Some(t.primary_fill)
+                        corners: .Capsule
+                        opacity: if clamped > 0.001 { 1.0 } else { 0.0 }
+                    })
+                },
+                |mut _v| {},
+            )
+            v.spacer("rest", .Fill, .Fixed { pt: 6.0 })
+        },
+    )
+}
+
+/// Configuration for `harmo.banner_with_action`.
+pub struct BannerSpec {
+    pub kind: StatusKind = .Info
+    pub message: str
+    pub action_label: str = ""
+}
+
+priv fn status_glyph(kind: StatusKind) -> str {
+    match kind {
+        .Success => "✓"
+        .Warning => "!"
+        .Error => "×"
+        .Info | .Neutral => "i"
+    }
+}
+
+/// Harmo Banner: bordered surface with status mark, message, and optional secondary action.
+pub fn banner_with_action<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: BannerSpec,
+    t: Tokens,
+    move action_msg: Msg,
+) {
+    v.row(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Hug
+            gap: SPACE_XS
+            align: .Center
+            style: v.style(ui.Style {
+                bg: .Some(t.bg)
+                border_w: 1.0
+                border: .Some(t.border)
+                radius: RADIUS
+                pad: ui.Insets.xy(SPACE_SM, SPACE_XS)
+                shadow_blur: 8.0
+                shadow_dy: 4.0
+                shadow_alpha: t.shadow_alpha_sm
+            })
+        },
+        |mut v| {
+            v.row(
+                "icon",
+                ui.Box {
+                    w: .Fixed { pt: 20.0 }
+                    h: .Fixed { pt: 20.0 }
+                    align: .Center
+                    justify: .Center
+                    style: v.style(ui.Style {
+                        bg: .Some(status_color(t, spec.kind).with_alpha(0.14))
+                        corners: .Capsule
+                    })
+                },
+                |mut v| {
+                    v.decorative()
+                    v.text(
+                        "m",
+                        status_glyph(spec.kind),
+                        v.style(ui.Style {
+                            font: ui.Font.aligned(FONT_2XS, ui.FACE_BOLD, .Center)
+                            text_trim: .Cap
+                            color: .Some(status_color(t, spec.kind))
+                        }),
+                    )
+                },
+            )
+            v.text_box(
+                "msg",
+                spec.message,
+                .Fill,
+                .Hug,
+                v.style(ui.Style {
+                    font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+                    color: .Some(t.text_secondary)
+                }),
+            )
+            if spec.action_label != "" {
+                button(
+                    mut v,
+                    "action",
+                    spec.action_label,
+                    ButtonSpec { variant: .Secondary, size: .Small },
+                    t,
+                    move action_msg,
+                )
+            } else {
+                let _ = move action_msg
+            }
+        },
+    )
+}
+
+/// One toast entry in Harmo's Sonner-style stacked toaster.
+@derive(Eq)
+pub struct ToastEntry {
+    pub id: u64
+    pub kind: StatusKind
+    pub title: str
+    pub description: str
+}
+
+/// Harmo Sonner-style Stacked GPU Toaster:
+/// - Newest toast sits in front; older toasts stack behind at 95% / 90% scale and +14 pt lift.
+/// - Back cards hide inner text while collapsed so the stack reads as one tight deck.
+/// - Hovering anywhere over the deck (`v.hover_within`) fans every toast out on GLIDE springs.
+pub fn toaster_stack<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    items: [ToastEntry],
+    t: Tokens,
+    move noop: Msg,
+    on_dismiss: |u64| -> Msg,
+) {
+    if items.len() == 0u64 {
+        let _ = move noop
+        return
+    }
+
+    let toast_w: f32 = 420.0
+    let toast_h: f32 = 60.0
+    let toast_gap: f32 = SPACE_XS
+    let collapse_step: f32 = 14.0
+
+    let n = items.len()
+    let deck_id = v.scope_id().child(key).child("deck")
+    let expanded = n > 1u64 && v.hover_within(deck_id)
+
+    let visible_collapsed: u64 = if n > 3u64 { 3u64 } else { n }
+    let target_deck_h: f32 = if expanded {
+        toast_h * n.to_f32() + toast_gap * (n - 1u64).to_f32()
+    } else {
+        toast_h + collapse_step * (visible_collapsed - 1u64).to_f32()
+    }
+    let deck_h = ui.nonneg_f32(v.spring("${key}-h", target_deck_h, ui.motion.GLIDE))
+
+    v.col(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Fill
+            justify: .End
+            align: .Center
+            style: v.style(ui.Style {
+                overlay: true
+                blocks_input: false
+                pad: ui.Insets { left: SPACE_SM, top: SPACE_SM, right: SPACE_SM, bottom: 24.0 }
+            })
+        },
+        |mut v| {
+            v.stack(
+                "deck",
+                ui.Box {
+                    w: .Fixed { pt: toast_w }
+                    h: .Fixed { pt: deck_h }
+                    style: v.style(ui.Style { overlay: true, blocks_input: false })
+                },
+                |mut v| {
+                    v.rect(
+                        "bridge",
+                        ui.Box {
+                            w: .Fill
+                            h: .Fill
+                            style: v.style(ui.Style {
+                                bg: .Some(ui.Color.clear())
+                                color: .Some(ui.Color.clear())
+                                font: ui.Font.sized(0.0, 0u8)
+                            })
+                        },
+                    )
+                    v.on_click(noop.clone())
+                    v.decorative()
+
+                    for i in 0..n {
+                        let id = items[i].id
+                        let kind = items[i].kind
+                        let title = items[i].title
+                        let desc = items[i].description
+                        let depth = n - 1u64 - i
+
+                        let target_lift: f32 = if expanded {
+                            depth.to_f32() * (toast_h + toast_gap)
+                        } else {
+                            depth.to_f32() * collapse_step
+                        }
+                        let target_scale: f32 = if expanded {
+                            1.0
+                        } else {
+                            let s = 1.0 - depth.to_f32() * 0.05
+                            if s < 0.80 { 0.80 } else { s }
+                        }
+                        let target_card_op: f32 = if !expanded && depth > 2u64 { 0.0 } else { 1.0 }
+                        let target_body_op: f32 = if !expanded && depth > 0u64 { 0.0 } else { 1.0 }
+
+                        let lift = ui.nonneg_f32(v.spring("ty-${id}", target_lift, ui.motion.GLIDE))
+                        let sc = v.spring("ts-${id}", target_scale, ui.motion.GLIDE)
+                        let card_op = ui.clamp01(v.spring("to-${id}", target_card_op, ui.motion.SNAP))
+                        let body_op = ui.clamp01(v.spring("tb-${id}", target_body_op, ui.motion.SNAP))
+                        let card_w = ui.nonneg_f32(toast_w * sc)
+                        let card_h = ui.nonneg_f32(toast_h * sc)
+
+                        v.col_ix(
+                            id,
+                            ui.Box {
+                                w: .Fill
+                                h: .Fill
+                                justify: .End
+                                align: .Center
+                                style: v.style(ui.Style {
+                                    overlay: true
+                                    blocks_input: false
+                                    pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: lift }
+                                })
+                            },
+                            |mut v| {
+                                v.row(
+                                    "card",
+                                    ui.Box {
+                                        w: .Fixed { pt: card_w }
+                                        h: .Fixed { pt: card_h }
+                                        gap: SPACE_XS
+                                        align: .Center
+                                        style: v.style(ui.Style {
+                                            overlay: true
+                                            blocks_input: false
+                                            bg: .Some(t.bg)
+                                            border_w: 1.0
+                                            border: .Some(t.border)
+                                            radius: RADIUS
+                                            pad: ui.Insets.xy(14.0, 10.0)
+                                            shadow_blur: 14.0
+                                            shadow_dy: 5.0
+                                            shadow_alpha: if t.mode.is_dark() { 0.52 } else { 0.12 }
+                                            opacity: card_op
+                                            clip_children: true
+                                            fade_enter: true
+                                            fade_exit: true
+                                            enter_dy: 28.0
+                                            transition: .Curve(ui.motion.POP.enter)
+                                        })
+                                    },
+                                    |mut v| {
+                                        v.on_click(noop.clone())
+                                        v.row(
+                                            "icon",
+                                            ui.Box {
+                                                w: .Fixed { pt: 22.0 }
+                                                h: .Fixed { pt: 22.0 }
+                                                align: .Center
+                                                justify: .Center
+                                                style: v.style(ui.Style {
+                                                    bg: .Some(status_color(t, kind).with_alpha(0.14))
+                                                    corners: .Capsule
+                                                    opacity: body_op
+                                                })
+                                            },
+                                            |mut v| {
+                                                v.decorative()
+                                                v.text(
+                                                    "m",
+                                                    status_glyph(kind),
+                                                    v.style(ui.Style {
+                                                        font: ui.Font.aligned(FONT_2XS, ui.FACE_BOLD, .Center)
+                                                        text_trim: .Cap
+                                                        color: .Some(status_color(t, kind))
+                                                    }),
+                                                )
+                                            },
+                                        )
+                                        v.col("body", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
+                                            v.text_box(
+                                                "title",
+                                                title,
+                                                .Fill,
+                                                .Hug,
+                                                v.style(ui.Style {
+                                                    font: ui.Font.sized(FONT_SM, ui.FACE_MEDIUM)
+                                                    color: .Some(t.text)
+                                                    opacity: body_op
+                                                }),
+                                            )
+                                            if desc != "" {
+                                                v.text_box(
+                                                    "desc",
+                                                    desc,
+                                                    .Fill,
+                                                    .Hug,
+                                                    v.style(ui.Style {
+                                                        font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR)
+                                                        color: .Some(t.text_secondary)
+                                                        opacity: body_op
+                                                    }),
+                                                )
+                                            }
+                                        })
+                                        if expanded || depth == 0u64 {
+                                            let x_id = v.scope_id().child("x")
+                                            v.button_box(
+                                                "x",
+                                                "×",
+                                                .Fixed { pt: 24.0 },
+                                                .Fixed { pt: 24.0 },
+                                                v.style(ui.Style {
+                                                    font: ui.Font.aligned(15.0, ui.FACE_REGULAR, .Center)
+                                                    text_trim: .Cap
+                                                    bg: .Some(ui.Color.clear())
+                                                    hover_bg: .Some(t.bg_hover)
+                                                    pressed_bg: .Some(t.bg_active)
+                                                    color: .Some(t.text_tertiary)
+                                                    hover_color: .Some(t.text)
+                                                    opacity: body_op
+                                                    radius: 6.0
+                                                    pad: ui.Insets.zero()
+                                                    focus_for: x_id
+                                                }),
+                                                on_dismiss(id),
+                                            )
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                    }
+                },
+            )
+        },
+    )
+}

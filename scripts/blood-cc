@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# C compiler wrapper for Linux builds against Blood 0.0.22's `ui` package.
+# Blood 0.0.22 injects `-fno-gnu-inline-asm` for external FFI packages, while
+# `pkg/ui/linux/ui_linux.h` emits ELF `.deplibs` via `__asm__`. Drop that flag
+# strictly for Blood's own `linux/*_linux.c` translation units until upstream
+# Blood 0.0.23+ resolves it.
+set -euo pipefail
+
+is_ui_linux=0
+for arg in "$@"; do
+  case "$arg" in
+    */linux/*_linux.c) is_ui_linux=1 ;;
+  esac
+done
+
+args=()
+for arg in "$@"; do
+  if [ "$is_ui_linux" -eq 1 ] && [ "$arg" = "-fno-gnu-inline-asm" ]; then
+    continue
+  fi
+  args+=("$arg")
+done
+
+exec clang "${args[@]}"
