@@ -1,0 +1,5 @@
+# GitHub Linguist does not register `.blood` yet; mark helper scripts vendored
+# so the repository is not misclassified as TypeScript/Shell.
+scripts/** linguist-vendored
+*.ts linguist-vendored
+*.sh linguist-vendored
