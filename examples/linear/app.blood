@@ -645,7 +645,7 @@ priv fn draw_issue_detail(s: Model, mut v: ui.View<Msg>, id: u64, t: harmo.Token
                         )
                         v.text_box("desc", it.description, .Fill, .Hug, desc_st)
                         harmo.divider(mut v, "dd-sub", t)
-                        v.col("subs", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }, |mut v| {
+                        v.col("subs", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }, |mut v| {
                             v.text(
                                 "sh",
                                 "Sub-issues (${it.subtasks.len()})",
@@ -670,10 +670,10 @@ priv fn draw_issue_detail(s: Model, mut v: ui.View<Msg>, id: u64, t: harmo.Token
             v.col(
                 "d-rail",
                 ui.Box {
-                    w: .Fixed { pt: 240.0 }
+                    w: .Fixed { pt: 244.0 }
                     h: .Fill
-                    gap: 4.0
-                    style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 20.0) })
+                    gap: 6.0
+                    style: v.style(ui.Style { pad: ui.Insets.xy(18.0, 22.0) })
                 },
                 |mut v| {
                     v.text("ph", "Properties", prop_lbl_st)
@@ -684,7 +684,7 @@ priv fn draw_issue_detail(s: Model, mut v: ui.View<Msg>, id: u64, t: harmo.Token
                         "p-status",
                         ui.Box {
                             w: .Fill
-                            h: .Fixed { pt: 32.0 }
+                            h: .Fixed { pt: 34.0 }
                             gap: 8.0
                             align: .Center
                             style: v.style(ui.Style {
@@ -748,7 +748,7 @@ priv fn draw_issue_detail(s: Model, mut v: ui.View<Msg>, id: u64, t: harmo.Token
                         "p-prio",
                         ui.Box {
                             w: .Fill
-                            h: .Fixed { pt: 32.0 }
+                            h: .Fixed { pt: 34.0 }
                             gap: 8.0
                             align: .Center
                             style: v.style(ui.Style {
@@ -808,14 +808,14 @@ priv fn draw_issue_detail(s: Model, mut v: ui.View<Msg>, id: u64, t: harmo.Token
                     }
 
                     // Assignee row
-                    v.row("p-ass", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(6.0, 0.0) }) }, |mut v| {
+                    v.row("p-ass", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(6.0, 0.0) }) }, |mut v| {
                         v.text_box("l", "Assignee", .Fixed { pt: 64.0 }, .Hug, prop_lbl_st)
                         harmo.avatar(mut v, "av", harmo.AvatarSpec { initials: it.assignee_initials.clone(), size: 20.0, accent: .Some(it.assignee_accent) }, t)
                         v.text("v", it.assignee_name, prop_val_st)
                     })
 
                     // Label row
-                    v.row("p-lbl", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(6.0, 0.0) }) }, |mut v| {
+                    v.row("p-lbl", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(6.0, 0.0) }) }, |mut v| {
                         v.text_box("l", "Label", .Fixed { pt: 64.0 }, .Hug, prop_lbl_st)
                         harmo.tag(mut v, "tg", it.label, .None, t)
                     })
@@ -891,8 +891,8 @@ priv fn draw_inbox(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                     item.id,
                     ui.Box {
                         w: .Fill
-                        h: .Fixed { pt: 56.0 }
-                        gap: 10.0
+                        h: .Fixed { pt: 64.0 }
+                        gap: 12.0
                         align: .Center
                         style: v.style(ui.Style {
                             bg: .Some(if is_sel { t.bg_secondary } else { t.bg })
@@ -914,7 +914,7 @@ priv fn draw_inbox(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                             harmo.AvatarSpec { initials: item.actor_initials.clone(), size: 28.0, accent: .Some(item.actor_accent) },
                             t,
                         )
-                        v.col("copy", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }, |mut v| {
+                        v.col("copy", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }, |mut v| {
                             v.text("h", fit_h, head_st)
                             v.text("d", fit_d, det_st)
                         })
@@ -1030,11 +1030,11 @@ priv fn draw_settings(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
         ui.Box {
             w: .Fill
             h: .Fill
-            align: .Center
             style: v.style(ui.Style { pad: ui.Insets.xy(32.0, 28.0) })
         },
         |mut v| {
-            v.col("set-col", ui.Box { w: .Fill, max_w: 640.0, h: .Hug, gap: harmo.SPACE_MD }, |mut v| {
+            v.col("set-center", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                v.col("set-col", ui.Box { w: .Fill, max_w: 640.0, h: .Hug, gap: harmo.SPACE_MD }, |mut v| {
                 v.text(
                     "t",
                     "Settings",
@@ -1045,13 +1045,13 @@ priv fn draw_settings(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                 match s.settings_tab {
                     1u64 => {
                         v.col("app-sec", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
-                            v.row("am", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                            v.row("am", ui.Box { w: .Fill, h: .Hug, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 6.0) }) }, |mut v| {
                                 v.text("l", "Theme mode", sub_st)
                                 v.space()
                                 harmo.mode_picker(mut v, "mp", s.mode, t) { m => .SetMode(m) }
                             })
                             harmo.divider(mut v, "ad1", t)
-                            v.row("aa", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                            v.row("aa", ui.Box { w: .Fill, h: .Hug, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 6.0) }) }, |mut v| {
                                 v.text("l", "Accent color", sub_st)
                                 v.space()
                                 harmo.accent_swatches(mut v, "as", s.accent, t) { a => .SetAccent(a) }
@@ -1059,7 +1059,7 @@ priv fn draw_settings(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                         })
                     }
                     2u64 => {
-                        v.col("wf-sec", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }, |mut v| {
+                        v.col("wf-sec", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }, |mut v| {
                             for i in 0..4u64 {
                                 if i > 0u64 { harmo.divider(mut v, "pd-${i}", t) }
                                 harmo.setting_switch(
@@ -1077,7 +1077,7 @@ priv fn draw_settings(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                         })
                     }
                     _ => {
-                        v.col("gen-sec", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
+                        v.col("gen-sec", ui.Box { w: .Fill, h: .Hug, gap: 22.0 }, |mut v| {
                             harmo.text_input(
                                 mut v,
                                 "ws",
@@ -1120,6 +1120,7 @@ priv fn draw_settings(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                         })
                     }
                 }
+                })
             })
         },
     )

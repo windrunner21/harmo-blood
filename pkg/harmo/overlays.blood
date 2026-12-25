@@ -243,7 +243,7 @@ pub fn drawer_with_footer<Msg: std.Clone>(
                                     ui.Box {
                                         w: .Fill
                                         h: .Fill
-                                        gap: SPACE_SM
+                                        gap: 22.0
                                         style: v.style(ui.Style { pad: ui.Insets.all(SPACE_MD) })
                                     },
                                     |mut v| {
@@ -359,7 +359,7 @@ pub fn drawer<Msg: std.Clone>(
                                     ui.Box {
                                         w: .Fill
                                         h: .Fill
-                                        gap: SPACE_SM
+                                        gap: 22.0
                                         style: v.style(ui.Style { pad: ui.Insets.all(SPACE_MD) })
                                     },
                                     |mut v| {

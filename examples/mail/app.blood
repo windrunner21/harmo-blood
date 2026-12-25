@@ -595,7 +595,7 @@ priv fn draw_reader_pane(s: Model, mut v: ui.View<Msg>, sel_opt: Option<u64>, t:
             ui.Box {
                 w: .Fill
                 h: .Fixed { pt: 48.0 }
-                gap: 4.0
+                gap: 8.0
                 align: .Center
                 style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
             },
@@ -681,7 +681,7 @@ priv fn draw_reader_pane(s: Model, mut v: ui.View<Msg>, sel_opt: Option<u64>, t:
                                 harmo.AvatarSpec { initials: active.initials.clone(), size: 34.0, accent: .Some(active.accent) },
                                 t,
                             )
-                            v.col("who", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
+                            v.col("who", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }, |mut v| {
                                 v.text("nm", active.sender_name, sender_st)
                                 v.text("em", active.sender_email, meta_st)
                             })
@@ -689,7 +689,7 @@ priv fn draw_reader_pane(s: Model, mut v: ui.View<Msg>, sel_opt: Option<u64>, t:
                         },
                     )
 
-                    v.col("paras", ui.Box { w: .Fill, h: .Hug, gap: 14.0 }, |mut v| {
+                    v.col("paras", ui.Box { w: .Fill, h: .Hug, gap: 16.0 }, |mut v| {
                         for i in 0..active.paragraphs.len() {
                             v.text_box("p-${i}", active.paragraphs[i], .Fill, .Hug, para_st)
                         }
@@ -723,7 +723,7 @@ priv fn draw_reader_pane(s: Model, mut v: ui.View<Msg>, sel_opt: Option<u64>, t:
                         ui.Box {
                             w: .Fill
                             h: .Hug
-                            style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 32.0, right: 0.0, bottom: 0.0 } })
+                            style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 36.0, right: 0.0, bottom: 0.0 } })
                         },
                         |mut v| {
                             if !s.reply_open {
@@ -815,11 +815,11 @@ priv fn draw_settings_view(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
         ui.Box {
             w: .Fill
             h: .Fill
-            align: .Center
             style: v.style(ui.Style { pad: ui.Insets.xy(32.0, 28.0) })
         },
         |mut v| {
-            v.col("set-col", ui.Box { w: .Fill, max_w: 640.0, h: .Hug, gap: harmo.SPACE_MD }, |mut v| {
+            v.col("set-center", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                v.col("set-col", ui.Box { w: .Fill, max_w: 640.0, h: .Hug, gap: harmo.SPACE_MD }, |mut v| {
                 v.text(
                     "t",
                     "Preferences",
@@ -827,7 +827,7 @@ priv fn draw_settings_view(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                 )
                 harmo.divider(mut v, "d0", t)
 
-                v.col("app", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS }, |mut v| {
+                v.col("app", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
                     v.text("h", "Appearance", head_st)
                     v.row("am", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
                         v.text("l", "Theme mode", sub_st)
@@ -842,22 +842,24 @@ priv fn draw_settings_view(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                 })
                 harmo.divider(mut v, "d1", t)
 
-                v.col("wf", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }, |mut v| {
+                v.col("wf", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }, |mut v| {
                     v.text("h", "Inbox behavior", head_st)
-                    for i in 0..4u64 {
-                        if i > 0u64 { harmo.divider(mut v, "pd-${i}", t) }
-                        harmo.setting_switch(
-                            mut v,
-                            "pf-${i}",
-                            harmo.SettingSpec {
-                                title: PREF_TITLES[i].clone()
-                                description: PREF_DESCS[i].clone()
-                                checked: s.prefs[i]
-                            },
-                            t,
-                            .TogglePref(i),
-                        )
-                    }
+                    v.col("wf-list", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }, |mut v| {
+                        for i in 0..4u64 {
+                            if i > 0u64 { harmo.divider(mut v, "pd-${i}", t) }
+                            harmo.setting_switch(
+                                mut v,
+                                "pf-${i}",
+                                harmo.SettingSpec {
+                                    title: PREF_TITLES[i].clone()
+                                    description: PREF_DESCS[i].clone()
+                                    checked: s.prefs[i]
+                                },
+                                t,
+                                .TogglePref(i),
+                            )
+                        }
+                    })
                 })
                 harmo.divider(mut v, "d2", t)
 
@@ -871,13 +873,14 @@ priv fn draw_settings_view(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                 }
                 harmo.divider(mut v, "d3", t)
 
-                v.col("quota", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, |mut v| {
+                v.col("quota", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }, |mut v| {
                     v.row("qh", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
                         v.text("h", "Local mailbox cache", head_st)
                         v.space()
                         v.text("v", "4.2 / 15 GB", sub_st)
                     })
                     harmo.meter(mut v, "qm", harmo.MeterSpec { segments: 4u64, filled: 1u64, kind: .Success }, t)
+                })
                 })
             })
         },
@@ -1002,25 +1005,31 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                             },
                         )
 
-                        // Scoped 36pt Split Inbox tabs (Inbox only!)
+                        // Scoped 40pt Split Inbox tabs (Inbox only!) with full-bleed hairline
                         if s.folder is .Inbox && s.prefs[0] {
-                            v.row(
-                                "sp-bar",
-                                ui.Box {
-                                    w: .Fill
-                                    h: .Fixed { pt: 36.0 }
-                                    align: .End
-                                    style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
-                                },
-                                |mut v| {
-                                    harmo.tabs(mut v, "splits", SPLIT_LABELS, SPLIT_WIDTHS, s.split, t) { i => .SetSplit(i) }
-                                },
-                            )
+                            v.stack("sp-bar", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 } }, |mut v| {
+                                v.col("sp-rule", ui.Box { w: .Fill, h: .Fill, justify: .End }, |mut v| {
+                                    v.decorative()
+                                    harmo.divider(mut v, "d", t)
+                                })
+                                v.row(
+                                    "sp-in",
+                                    ui.Box {
+                                        w: .Fill
+                                        h: .Fill
+                                        align: .End
+                                        style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
+                                    },
+                                    |mut v| {
+                                        harmo.tabs(mut v, "splits", SPLIT_LABELS, SPLIT_WIDTHS, s.split, t) { i => .SetSplit(i) }
+                                    },
+                                )
+                            })
                         } else {
                             harmo.divider(mut v, "ld0", t)
                         }
 
-                        // Uniform 80pt thread rows with exact text_fit truncation & AA selected contrast
+                        // Uniform 84pt thread rows with exact text_fit truncation & AA selected contrast
                         v.scroll("threads", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
                             let rendered: u64 = 0u64
                             for i in 0..s.threads.len() {
@@ -1046,7 +1055,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                                     th.id,
                                     ui.Box {
                                         w: .Fill
-                                        h: .Fixed { pt: 80.0 }
+                                        h: .Fixed { pt: 84.0 }
                                         gap: 0.0
                                         align: .Center
                                         style: v.style(ui.Style {
@@ -1058,7 +1067,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                                     |mut v| {
                                         v.on_click(.SelectThread(th.id))
                                         // 18pt left unread gutter
-                                        v.col("ug", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fill, justify: .Start, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 18.0, right: 0.0, bottom: 0.0 } }) }, |mut v| {
+                                        v.col("ug", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fill, justify: .Start, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 20.0, right: 0.0, bottom: 0.0 } }) }, |mut v| {
                                             v.decorative()
                                             if th.unread {
                                                 v.rect(
@@ -1071,7 +1080,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                                                 )
                                             }
                                         })
-                                        v.col("lines", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }, |mut v| {
+                                        v.col("lines", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }, |mut v| {
                                             v.row("l1", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }, |mut v| {
                                                 v.text("s", fit_sender, if th.unread { sender_unread_st } else { sender_read_st })
                                                 v.space()

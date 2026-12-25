@@ -424,147 +424,233 @@ priv fn draw_request_pane(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
     })
 
     v.col("req-pane", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
-        v.row(
-            "req-tab-bar",
-            ui.Box {
-                w: .Fill
-                h: .Fixed { pt: 36.0 }
-                align: .End
-                style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
-            },
-            |mut v| {
-                harmo.tabs(mut v, "req-tabs", REQ_TABS, REQ_TAB_W, s.req_tab, t) { i => .SetReqTab(i) }
-            },
-        )
+        v.stack("req-tab-bar", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 } }, |mut v| {
+            v.col("rb-rule", ui.Box { w: .Fill, h: .Fill, justify: .End }, |mut v| {
+                v.decorative()
+                harmo.divider(mut v, "d", t)
+            })
+            v.row(
+                "rb-in",
+                ui.Box {
+                    w: .Fill
+                    h: .Fill
+                    align: .End
+                    style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 0.0) })
+                },
+                |mut v| {
+                    harmo.tabs(mut v, "req-tabs", REQ_TABS, REQ_TAB_W, s.req_tab, t) { i => .SetReqTab(i) }
+                },
+            )
+        })
 
-        v.scroll(
-            "req-body",
-            ui.Box {
-                w: .Fill
-                h: .Fill
-                gap: harmo.SPACE_XS
-                style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 14.0) })
-            },
-            |mut v| {
-                match s.req_tab {
-                    1u64 => {
-                        v.grid("ph", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, gap: 8.0 }, KV_COLS, |mut v| {
-                            v.spacer("s", .Fill, .Fill)
-                            harmo.table_cell(mut v, "k") { mut v => v.text("t", "Parameter", hdr_st) }
-                            harmo.table_cell(mut v, "v") { mut v => v.text("t", "Value", hdr_st) }
-                        })
-                        harmo.divider(mut v, "pd0", t)
-                        for i in 0..3u64 {
-                            v.grid("pr-${i}", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 8.0 }, KV_COLS, |mut v| {
-                                harmo.table_cell(mut v, "c") { mut v =>
-                                    harmo.checkbox(mut v, "cb", harmo.CheckboxSpec { label: "", state: s.params_on[i] }, t, .ToggleParam(i))
-                                }
-                                harmo.table_cell(mut v, "k") { mut v => v.text("t", PARAM_KEYS[i], kv_key_st) }
-                                harmo.table_cell(mut v, "v") { mut v => v.text("t", PARAM_VALS[i], kv_val_st) }
+        v.scroll("req-body", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
+            match s.req_tab {
+                1u64 => {
+                    v.row(
+                        "ph-bar",
+                        ui.Box {
+                            w: .Fill
+                            h: .Fixed { pt: 34.0 }
+                            align: .Center
+                            style: v.style(ui.Style { bg: .Some(t.bg_secondary), pad: ui.Insets.xy(20.0, 0.0) })
+                        },
+                        |mut v| {
+                            v.grid("ph", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }, KV_COLS, |mut v| {
+                                v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                                harmo.table_cell(mut v, "k") { mut v => v.text("t", "Parameter", hdr_st) }
+                                harmo.table_cell(mut v, "v") { mut v => v.text("t", "Value", hdr_st) }
                             })
-                            harmo.divider(mut v, "pd-${i}", t)
-                        }
-                    }
-                    2u64 => {
-                        v.row("bf-bar", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
-                            harmo.segmented(mut v, "fmt", BODY_FORMATS, s.body_format, .Small, t) { i => .SetBodyFormat(i) }
-                            v.space()
-                            v.text("hint", "Press Enter to add line", hdr_st)
-                        })
-                        harmo.text_area(
-                            mut v,
-                            "body-ed",
-                            harmo.TextAreaSpec {
-                                placeholder: "{\"key\": \"value\"}"
-                                mono: true
-                                line_height: 22.0
+                        },
+                    )
+                    harmo.divider(mut v, "pd0", t)
+                    for i in 0..3u64 {
+                        v.row(
+                            "pr-row-${i}",
+                            ui.Box {
+                                w: .Fill
+                                h: .Fixed { pt: 42.0 }
+                                align: .Center
+                                style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 0.0) })
                             },
-                            s.body_lines.view_of(),
-                            t,
-                            |idx, move txt| .SetBodyLine(idx, move txt),
-                            |idx| .InsertBodyLine(idx),
+                            |mut v| {
+                                v.grid("pr-${i}", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }, KV_COLS, |mut v| {
+                                    harmo.table_cell(mut v, "c") { mut v =>
+                                        harmo.checkbox(mut v, "cb", harmo.CheckboxSpec { label: "", state: s.params_on[i] }, t, .ToggleParam(i))
+                                    }
+                                    harmo.table_cell(mut v, "k") { mut v => v.text("t", PARAM_KEYS[i], kv_key_st) }
+                                    harmo.table_cell(mut v, "v") { mut v => v.text("t", PARAM_VALS[i], kv_val_st) }
+                                })
+                            },
                         )
-                    }
-                    3u64 => {
-                        harmo.field(
-                            mut v,
-                            "am",
-                            harmo.FieldSpec {
-                                label: "Authentication"
-                                description: "Derives the Authorization header automatically."
-                            },
-                            t,
-                        ) { mut v =>
-                            harmo.radio_group(mut v, "arg", AUTH_RADIOS, s.auth_mode, t) { i => .SetAuthMode(i) }
-                        }
-                        harmo.text_input(
-                            mut v,
-                            "tok",
-                            harmo.InputSpec {
-                                label: "Token"
-                                placeholder: "hrm_live_..."
-                                value: s.api_token.clone()
-                                disabled: s.auth_mode == 2u64
-                            },
-                            t,
-                            |move txt| .SetToken(move txt),
-                        )
-                    }
-                    _ => {
-                        let auth_key: str = match s.auth_mode {
-                            1u64 => "X-Harmo-Key"
-                            _ => "Authorization"
-                        }
-                        let auth_val: str = match s.auth_mode {
-                            1u64 => mask_token(s.api_token)
-                            2u64 => "(disabled in Auth tab)"
-                            _ => "Bearer ${mask_token(s.api_token)}"
-                        }
-                        v.grid("hh", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, gap: 8.0 }, KV_COLS, |mut v| {
-                            v.spacer("s", .Fill, .Fill)
-                            harmo.table_cell(mut v, "k") { mut v => v.text("t", "Header", hdr_st) }
-                            harmo.table_cell(mut v, "v") { mut v => v.text("t", "Value", hdr_st) }
-                        })
-                        harmo.divider(mut v, "hd0", t)
-                        // Row 0: derived Authorization header
-                        v.grid("hr-0", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 8.0 }, KV_COLS, |mut v| {
-                            harmo.table_cell(mut v, "c") { mut v =>
-                                harmo.checkbox(
-                                    mut v,
-                                    "cb",
-                                    harmo.CheckboxSpec {
-                                        label: ""
-                                        state: if s.auth_mode == 2u64 { .Unchecked } else { s.headers_on[0] }
-                                        disabled: s.auth_mode == 2u64
-                                    },
-                                    t,
-                                    .ToggleHeader(0u64),
-                                )
-                            }
-                            harmo.table_cell(mut v, "k") { mut v => v.text("t", auth_key, kv_key_st) }
-                            harmo.table_cell(mut v, "v") { mut v => v.text("t", auth_val, kv_val_st) }
-                        })
-                        harmo.divider(mut v, "hd-0", t)
-                        v.grid("hr-1", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 8.0 }, KV_COLS, |mut v| {
-                            harmo.table_cell(mut v, "c") { mut v =>
-                                harmo.checkbox(mut v, "cb", harmo.CheckboxSpec { label: "", state: s.headers_on[1] }, t, .ToggleHeader(1u64))
-                            }
-                            harmo.table_cell(mut v, "k") { mut v => v.text("t", "Accept", kv_key_st) }
-                            harmo.table_cell(mut v, "v") { mut v => v.text("t", "application/json", kv_val_st) }
-                        })
-                        harmo.divider(mut v, "hd-1", t)
-                        v.grid("hr-2", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 8.0 }, KV_COLS, |mut v| {
-                            harmo.table_cell(mut v, "c") { mut v =>
-                                harmo.checkbox(mut v, "cb", harmo.CheckboxSpec { label: "", state: s.headers_on[2] }, t, .ToggleHeader(2u64))
-                            }
-                            harmo.table_cell(mut v, "k") { mut v => v.text("t", "X-Harmo-Trace", kv_key_st) }
-                            harmo.table_cell(mut v, "v") { mut v => v.text("t", "1", kv_val_st) }
-                        })
-                        harmo.divider(mut v, "hd-2", t)
+                        harmo.divider(mut v, "pd-${i}", t)
                     }
                 }
-            },
-        )
+                2u64 => {
+                    v.col(
+                        "body-wrap",
+                        ui.Box {
+                            w: .Fill
+                            h: .Hug
+                            gap: harmo.SPACE_SM
+                            style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 18.0) })
+                        },
+                        |mut v| {
+                            v.row("bf-bar", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                                harmo.segmented(mut v, "fmt", BODY_FORMATS, s.body_format, .Small, t) { i => .SetBodyFormat(i) }
+                                v.space()
+                                v.text("hint", "Press Enter to add line", hdr_st)
+                            })
+                            harmo.text_area(
+                                mut v,
+                                "body-ed",
+                                harmo.TextAreaSpec {
+                                    placeholder: "{\"key\": \"value\"}"
+                                    mono: true
+                                    line_height: 24.0
+                                },
+                                s.body_lines.view_of(),
+                                t,
+                                |idx, move txt| .SetBodyLine(idx, move txt),
+                                |idx| .InsertBodyLine(idx),
+                            )
+                        },
+                    )
+                }
+                3u64 => {
+                    v.col(
+                        "auth-wrap",
+                        ui.Box {
+                            w: .Fill
+                            max_w: 440.0
+                            h: .Hug
+                            gap: harmo.SPACE_MD
+                            style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 22.0) })
+                        },
+                        |mut v| {
+                            harmo.field(
+                                mut v,
+                                "am",
+                                harmo.FieldSpec {
+                                    label: "Authentication"
+                                    description: "Derives the Authorization header automatically."
+                                },
+                                t,
+                            ) { mut v =>
+                                harmo.radio_group(mut v, "arg", AUTH_RADIOS, s.auth_mode, t) { i => .SetAuthMode(i) }
+                            }
+                            harmo.text_input(
+                                mut v,
+                                "tok",
+                                harmo.InputSpec {
+                                    label: "Token"
+                                    placeholder: "hrm_live_..."
+                                    value: s.api_token.clone()
+                                    disabled: s.auth_mode == 2u64
+                                },
+                                t,
+                                |move txt| .SetToken(move txt),
+                            )
+                        },
+                    )
+                }
+                _ => {
+                    let auth_key: str = match s.auth_mode {
+                        1u64 => "X-Harmo-Key"
+                        _ => "Authorization"
+                    }
+                    let auth_val: str = match s.auth_mode {
+                        1u64 => mask_token(s.api_token)
+                        2u64 => "(disabled in Auth tab)"
+                        _ => "Bearer ${mask_token(s.api_token)}"
+                    }
+                    v.row(
+                        "hh-bar",
+                        ui.Box {
+                            w: .Fill
+                            h: .Fixed { pt: 34.0 }
+                            align: .Center
+                            style: v.style(ui.Style { bg: .Some(t.bg_secondary), pad: ui.Insets.xy(20.0, 0.0) })
+                        },
+                        |mut v| {
+                            v.grid("hh", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }, KV_COLS, |mut v| {
+                                v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                                harmo.table_cell(mut v, "k") { mut v => v.text("t", "Header", hdr_st) }
+                                harmo.table_cell(mut v, "v") { mut v => v.text("t", "Value", hdr_st) }
+                            })
+                        },
+                    )
+                    harmo.divider(mut v, "hd0", t)
+                    // Row 0: derived Authorization header
+                    v.row(
+                        "hr-row-0",
+                        ui.Box {
+                            w: .Fill
+                            h: .Fixed { pt: 42.0 }
+                            align: .Center
+                            style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 0.0) })
+                        },
+                        |mut v| {
+                            v.grid("hr-0", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }, KV_COLS, |mut v| {
+                                harmo.table_cell(mut v, "c") { mut v =>
+                                    harmo.checkbox(
+                                        mut v,
+                                        "cb",
+                                        harmo.CheckboxSpec {
+                                            label: ""
+                                            state: if s.auth_mode == 2u64 { .Unchecked } else { s.headers_on[0] }
+                                            disabled: s.auth_mode == 2u64
+                                        },
+                                        t,
+                                        .ToggleHeader(0u64),
+                                    )
+                                }
+                                harmo.table_cell(mut v, "k") { mut v => v.text("t", auth_key, kv_key_st) }
+                                harmo.table_cell(mut v, "v") { mut v => v.text("t", auth_val, kv_val_st) }
+                            })
+                        },
+                    )
+                    harmo.divider(mut v, "hd-0", t)
+                    v.row(
+                        "hr-row-1",
+                        ui.Box {
+                            w: .Fill
+                            h: .Fixed { pt: 42.0 }
+                            align: .Center
+                            style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 0.0) })
+                        },
+                        |mut v| {
+                            v.grid("hr-1", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }, KV_COLS, |mut v| {
+                                harmo.table_cell(mut v, "c") { mut v =>
+                                    harmo.checkbox(mut v, "cb", harmo.CheckboxSpec { label: "", state: s.headers_on[1] }, t, .ToggleHeader(1u64))
+                                }
+                                harmo.table_cell(mut v, "k") { mut v => v.text("t", "Accept", kv_key_st) }
+                                harmo.table_cell(mut v, "v") { mut v => v.text("t", "application/json", kv_val_st) }
+                            })
+                        },
+                    )
+                    harmo.divider(mut v, "hd-1", t)
+                    v.row(
+                        "hr-row-2",
+                        ui.Box {
+                            w: .Fill
+                            h: .Fixed { pt: 42.0 }
+                            align: .Center
+                            style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 0.0) })
+                        },
+                        |mut v| {
+                            v.grid("hr-2", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }, KV_COLS, |mut v| {
+                                harmo.table_cell(mut v, "c") { mut v =>
+                                    harmo.checkbox(mut v, "cb", harmo.CheckboxSpec { label: "", state: s.headers_on[2] }, t, .ToggleHeader(2u64))
+                                }
+                                harmo.table_cell(mut v, "k") { mut v => v.text("t", "X-Harmo-Trace", kv_key_st) }
+                                harmo.table_cell(mut v, "v") { mut v => v.text("t", "1", kv_val_st) }
+                            })
+                        },
+                    )
+                    harmo.divider(mut v, "hd-2", t)
+                }
+            }
+        })
     })
 }
 
@@ -599,18 +685,24 @@ priv fn draw_response_pane(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
     })
 
     v.col("resp-pane", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
-        v.row(
-            "resp-tab-bar",
-            ui.Box {
-                w: .Fill
-                h: .Fixed { pt: 36.0 }
-                align: .End
-                style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
-            },
-            |mut v| {
-                harmo.tabs(mut v, "resp-tabs", RESP_TABS, RESP_TAB_W, s.resp_tab, t) { i => .SetRespTab(i) }
-            },
-        )
+        v.stack("resp-tab-bar", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 } }, |mut v| {
+            v.col("rsb-rule", ui.Box { w: .Fill, h: .Fill, justify: .End }, |mut v| {
+                v.decorative()
+                harmo.divider(mut v, "d", t)
+            })
+            v.row(
+                "rsb-in",
+                ui.Box {
+                    w: .Fill
+                    h: .Fill
+                    align: .End
+                    style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 0.0) })
+                },
+                |mut v| {
+                    harmo.tabs(mut v, "resp-tabs", RESP_TABS, RESP_TAB_W, s.resp_tab, t) { i => .SetRespTab(i) }
+                },
+            )
+        })
 
         let .Some(resp) = s.response else {
             v.col("unsent", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }, |mut v| {
@@ -632,17 +724,17 @@ priv fn draw_response_pane(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
 
         let is_err = resp.status_code >= 400u64
 
-        // Compact 32pt inline response metadata strip (replaces SaaS StatGroup!)
+        // Compact 34pt inline response metadata strip aligned with Request table header
         v.row(
             "resp-strip",
             ui.Box {
                 w: .Fill
                 h: .Fixed { pt: 34.0 }
-                gap: 14.0
+                gap: 16.0
                 align: .Center
                 style: v.style(ui.Style {
                     bg: .Some(t.bg_secondary)
-                    pad: ui.Insets.xy(16.0, 0.0)
+                    pad: ui.Insets.xy(20.0, 0.0)
                 })
             },
             |mut v| {
@@ -671,112 +763,133 @@ priv fn draw_response_pane(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
         )
         harmo.divider(mut v, "rd-strip", t)
 
-        v.scroll(
-            "resp-body",
-            ui.Box {
-                w: .Fill
-                h: .Fill
-                gap: 0.0
-                style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 12.0) })
-            },
-            |mut v| {
-                match s.resp_tab {
-                    1u64 => {
-                        harmo.table_header(mut v, "th", RESP_HDR_NAMES, RESP_HDR_COLS, t)
-                        harmo.divider(mut v, "hd1", t)
-                        harmo.table_row(mut v, "r1", RESP_HDR_COLS, harmo.TableRowSpec {}, t) { mut v =>
-                            harmo.table_cell(mut v, "k") { mut v => v.text_box("t", "content-type", .Fill, .Hug, mono_st) }
-                            harmo.table_cell(mut v, "v") { mut v => v.text_box("t", "application/json; charset=utf-8", .Fill, .Hug, punct_st) }
-                        }
-                        harmo.divider(mut v, "hd2", t)
-                        harmo.table_row(mut v, "r2", RESP_HDR_COLS, harmo.TableRowSpec {}, t) { mut v =>
-                            harmo.table_cell(mut v, "k") { mut v => v.text_box("t", "x-request-id", .Fill, .Hug, mono_st) }
-                            harmo.table_cell(mut v, "v") { mut v => v.text_box("t", "req_019b${s.req_count}f4a", .Fill, .Hug, punct_st) }
-                        }
-                        harmo.divider(mut v, "hd3", t)
-                        harmo.table_row(mut v, "r3", RESP_HDR_COLS, harmo.TableRowSpec {}, t) { mut v =>
-                            harmo.table_cell(mut v, "k") { mut v => v.text_box("t", "content-length", .Fill, .Hug, mono_st) }
-                            harmo.table_cell(mut v, "v") { mut v => v.text_box("t", "${resp.bytes}", .Fill, .Hug, punct_st) }
-                        }
-                        harmo.divider(mut v, "hd4", t)
-                        harmo.table_row(mut v, "r4", RESP_HDR_COLS, harmo.TableRowSpec {}, t) { mut v =>
-                            harmo.table_cell(mut v, "k") { mut v => v.text_box("t", "cache-control", .Fill, .Hug, mono_st) }
-                            harmo.table_cell(mut v, "v") { mut v => v.text_box("t", "no-store", .Fill, .Hug, punct_st) }
-                        }
-                    }
-                    2u64 => {
-                        let sla_segs: u64 = if resp.latency_ms <= 20u64 { 4u64 } else if resp.latency_ms <= 35u64 { 3u64 } else { 2u64 }
-                        let ratio: f32 = ui.clamp01(resp.latency_ms.to_f32() / 50.0)
-                        v.col(
-                            "timing",
-                            ui.Box {
-                                w: .Fill
-                                h: .Hug
-                                gap: harmo.SPACE_XS
-                                style: v.style(ui.Style { pad: ui.Insets.xy(4.0, 4.0) })
-                            },
-                            |mut v| {
-                                v.text("l1", "Edge SLA budget (< 50 ms)", meta_st)
-                                harmo.meter(mut v, "m1", harmo.MeterSpec { segments: 4u64, filled: sla_segs, kind: .Success }, t)
-                                v.text("l2", "Total round-trip (${resp.latency_ms} ms)", meta_st)
-                                harmo.meter_bar(mut v, "m2", ratio, t)
-                                harmo.divider(mut v, "td", t)
-                                v.row("t1", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center }, |mut v| {
+        v.scroll("resp-body", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
+            match s.resp_tab {
+                1u64 => {
+                    v.col(
+                        "rh-wrap",
+                        ui.Box {
+                            w: .Fill
+                            h: .Hug
+                            gap: 0.0
+                            style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) })
+                        },
+                        |mut v| {
+                            harmo.table_header(mut v, "th", RESP_HDR_NAMES, RESP_HDR_COLS, t)
+                            harmo.divider(mut v, "hd1", t)
+                            harmo.table_row(mut v, "r1", RESP_HDR_COLS, harmo.TableRowSpec {}, t) { mut v =>
+                                harmo.table_cell(mut v, "k") { mut v => v.text_box("t", "content-type", .Fill, .Hug, mono_st) }
+                                harmo.table_cell(mut v, "v") { mut v => v.text_box("t", "application/json; charset=utf-8", .Fill, .Hug, punct_st) }
+                            }
+                            harmo.divider(mut v, "hd2", t)
+                            harmo.table_row(mut v, "r2", RESP_HDR_COLS, harmo.TableRowSpec {}, t) { mut v =>
+                                harmo.table_cell(mut v, "k") { mut v => v.text_box("t", "x-request-id", .Fill, .Hug, mono_st) }
+                                harmo.table_cell(mut v, "v") { mut v => v.text_box("t", "req_019b${s.req_count}f4a", .Fill, .Hug, punct_st) }
+                            }
+                            harmo.divider(mut v, "hd3", t)
+                            harmo.table_row(mut v, "r3", RESP_HDR_COLS, harmo.TableRowSpec {}, t) { mut v =>
+                                harmo.table_cell(mut v, "k") { mut v => v.text_box("t", "content-length", .Fill, .Hug, mono_st) }
+                                harmo.table_cell(mut v, "v") { mut v => v.text_box("t", "${resp.bytes}", .Fill, .Hug, punct_st) }
+                            }
+                            harmo.divider(mut v, "hd4", t)
+                            harmo.table_row(mut v, "r4", RESP_HDR_COLS, harmo.TableRowSpec {}, t) { mut v =>
+                                harmo.table_cell(mut v, "k") { mut v => v.text_box("t", "cache-control", .Fill, .Hug, mono_st) }
+                                harmo.table_cell(mut v, "v") { mut v => v.text_box("t", "no-store", .Fill, .Hug, punct_st) }
+                            }
+                        },
+                    )
+                }
+                2u64 => {
+                    let sla_segs: u64 = if resp.latency_ms <= 20u64 { 4u64 } else if resp.latency_ms <= 35u64 { 3u64 } else { 2u64 }
+                    let ratio: f32 = ui.clamp01(resp.latency_ms.to_f32() / 50.0)
+                    v.col(
+                        "timing",
+                        ui.Box {
+                            w: .Fill
+                            h: .Hug
+                            gap: harmo.SPACE_MD
+                            style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 22.0) })
+                        },
+                        |mut v| {
+                            v.col("meters", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
+                                v.col("mg1", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }, |mut v| {
+                                    v.text("l1", "Edge SLA budget (< 50 ms)", meta_st)
+                                    harmo.meter(mut v, "m1", harmo.MeterSpec { segments: 4u64, filled: sla_segs, kind: .Success }, t)
+                                })
+                                v.col("mg2", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }, |mut v| {
+                                    v.text("l2", "Total round-trip (${resp.latency_ms} ms)", meta_st)
+                                    harmo.meter_bar(mut v, "m2", ratio, t)
+                                })
+                            })
+                            harmo.divider(mut v, "td", t)
+                            v.col("phases", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }, |mut v| {
+                                v.row("t1", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center }, |mut v| {
                                     harmo.status(mut v, "s", "DNS lookup", .Info, false, t)
                                     v.space()
                                     v.text("ms", "${resp.dns_ms} ms", mono_st)
                                 })
-                                v.row("t2", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center }, |mut v| {
+                                v.row("t2", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center }, |mut v| {
                                     harmo.status(mut v, "s", "TLS handshake", .Warning, false, t)
                                     v.space()
                                     v.text("ms", "${resp.tls_ms} ms", mono_st)
                                 })
-                                v.row("t3", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center }, |mut v| {
+                                v.row("t3", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center }, |mut v| {
                                     harmo.status(mut v, "s", "Server processing (TTFB)", .Success, false, t)
                                     v.space()
                                     v.text("ms", "${resp.ttfb_ms} ms", mono_st)
                                 })
                                 harmo.divider(mut v, "td2", t)
-                                v.row("t4", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center }, |mut v| {
+                                v.row("t4", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center }, |mut v| {
                                     v.text("s", "Total", mono_st)
                                     v.space()
                                     v.text("ms", "${resp.latency_ms} ms", mono_st)
                                 })
-                            },
-                        )
-                    }
-                    _ => {
-                        for i in 0..resp.lines.len() {
-                            let ln = resp.lines[i]
-                            let val_st = match ln.val_kind {
-                                1u8 => str_st
-                                2u8 => lit_st
-                                _ => punct_st
-                            }
-                            v.row_ix(
-                                i,
-                                ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, gap: 0.0, align: .Center },
-                                |mut v| {
-                                    v.text_box("n", "${i + 1u64}", .Fixed { pt: 28.0 }, .Hug, gutter_st)
-                                    v.spacer("g", .Fixed { pt: 12.0 }, .Fixed { pt: 1.0 })
-                                    if ln.indent.len() > 0u64 {
-                                        v.text("in", ln.indent, punct_st)
-                                    }
-                                    if ln.key.len() > 0u64 {
-                                        v.text("k", ln.key, key_st)
-                                        v.text("cl", ": ", punct_st)
-                                    }
-                                    v.text("v", ln.val, val_st)
-                                    if ln.trailing.len() > 0u64 {
-                                        v.text("tr", ln.trailing, punct_st)
-                                    }
-                                },
-                            )
-                        }
-                    }
+                            })
+                        },
+                    )
                 }
-            },
-        )
+                _ => {
+                    v.col(
+                        "json-wrap",
+                        ui.Box {
+                            w: .Fill
+                            h: .Hug
+                            gap: 0.0
+                            style: v.style(ui.Style { pad: ui.Insets.xy(14.0, 16.0) })
+                        },
+                        |mut v| {
+                            for i in 0..resp.lines.len() {
+                                let ln = resp.lines[i]
+                                let val_st = match ln.val_kind {
+                                    1u8 => str_st
+                                    2u8 => lit_st
+                                    _ => punct_st
+                                }
+                                v.row_ix(
+                                    i,
+                                    ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, gap: 0.0, align: .Center },
+                                    |mut v| {
+                                        v.text_box("n", "${i + 1u64}", .Fixed { pt: 28.0 }, .Hug, gutter_st)
+                                        v.spacer("g", .Fixed { pt: 14.0 }, .Fixed { pt: 1.0 })
+                                        if ln.indent.len() > 0u64 {
+                                            v.text("in", ln.indent, punct_st)
+                                        }
+                                        if ln.key.len() > 0u64 {
+                                            v.text("k", ln.key, key_st)
+                                            v.text("cl", ": ", punct_st)
+                                        }
+                                        v.text("v", ln.val, val_st)
+                                        if ln.trailing.len() > 0u64 {
+                                            v.text("tr", ln.trailing, punct_st)
+                                        }
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+        })
     })
 }
 
@@ -800,11 +913,11 @@ priv fn draw_settings_panel(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
         ui.Box {
             w: .Fill
             h: .Fill
-            align: .Center
             style: v.style(ui.Style { pad: ui.Insets.xy(32.0, 28.0) })
         },
         |mut v| {
-            v.col("set-col", ui.Box { w: .Fill, max_w: 640.0, h: .Hug, gap: harmo.SPACE_MD }, |mut v| {
+            v.col("set-center", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                v.col("set-col", ui.Box { w: .Fill, max_w: 640.0, h: .Hug, gap: harmo.SPACE_MD }, |mut v| {
                 v.row("sh", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
                     v.text(
                         "t",
@@ -817,7 +930,7 @@ priv fn draw_settings_panel(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                 harmo.divider(mut v, "sd0", t)
 
                 // Appearance block (clean home for mode + accent!)
-                v.col("app-sec", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS }, |mut v| {
+                v.col("app-sec", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
                     v.text("h", "Appearance", head_st)
                     v.row("am", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Center }, |mut v| {
                         v.text("l", "Theme mode", sub_st)
@@ -832,22 +945,24 @@ priv fn draw_settings_panel(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                 })
                 harmo.divider(mut v, "sd1", t)
 
-                v.col("tr-sec", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }, |mut v| {
+                v.col("tr-sec", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }, |mut v| {
                     v.text("h", "HTTP transport", head_st)
-                    for i in 0..4u64 {
-                        if i > 0u64 { harmo.divider(mut v, "pd-${i}", t) }
-                        harmo.setting_switch(
-                            mut v,
-                            "pf-${i}",
-                            harmo.SettingSpec {
-                                title: PREF_TITLES[i].clone()
-                                description: PREF_DESCS[i].clone()
-                                checked: s.prefs[i]
-                            },
-                            t,
-                            .TogglePref(i),
-                        )
-                    }
+                    v.col("tr-list", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }, |mut v| {
+                        for i in 0..4u64 {
+                            if i > 0u64 { harmo.divider(mut v, "pd-${i}", t) }
+                            harmo.setting_switch(
+                                mut v,
+                                "pf-${i}",
+                                harmo.SettingSpec {
+                                    title: PREF_TITLES[i].clone()
+                                    description: PREF_DESCS[i].clone()
+                                    checked: s.prefs[i]
+                                },
+                                t,
+                                .TogglePref(i),
+                            )
+                        }
+                    })
                 })
                 harmo.divider(mut v, "sd2", t)
 
@@ -864,6 +979,7 @@ priv fn draw_settings_panel(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                     t,
                     |move txt| .SetTimeoutMs(move txt),
                 )
+                })
             })
         },
     )
@@ -901,22 +1017,22 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
             "shell",
             ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: v.style(ui.Style { bg: .Some(t.bg) }) },
             |mut v| {
-                // 1. Full-width 52pt unified URL bar
+                // 1. Full-width 54pt unified URL bar
                 v.row(
                     "url-bar",
                     ui.Box {
                         w: .Fill
-                        h: .Fixed { pt: 52.0 }
+                        h: .Fixed { pt: 54.0 }
                         gap: 12.0
                         align: .Center
-                        style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) })
+                        style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
                     },
                     |mut v| {
                         v.row(
                             "url-pill",
                             ui.Box {
                                 w: .Fill
-                                h: .Fixed { pt: 34.0 }
+                                h: .Fixed { pt: 36.0 }
                                 gap: 0.0
                                 align: .Center
                                 style: v.style(ui.Style {
@@ -924,7 +1040,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                                     border_w: 1.0
                                     border: .Some(t.border)
                                     radius: harmo.RADIUS
-                                    pad: ui.Insets { left: 0.0, top: 0.0, right: 3.0, bottom: 0.0 }
+                                    pad: ui.Insets { left: 0.0, top: 0.0, right: 4.0, bottom: 0.0 }
                                 })
                             },
                             |mut v| {
@@ -990,30 +1106,30 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                             ui.Box {
                                 w: .Fixed { pt: 248.0 }
                                 h: .Fill
-                                gap: 8.0
-                                style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 10.0) })
+                                gap: 14.0
+                                style: v.style(ui.Style { pad: ui.Insets.xy(14.0, 14.0) })
                             },
                             |mut v| {
                                 harmo.segmented(mut v, "tm", TREE_LABELS, s.tree_mode, .Small, t) { i => .SetTreeMode(i) }
 
                                 if s.tree_mode == 0u64 {
-                                    v.scroll("eps", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }, |mut v| {
+                                    v.scroll("eps", ui.Box { w: .Fill, h: .Fill, gap: 3.0 }, |mut v| {
                                         for i in 0..4u64 {
                                             let ep = eps[i]
                                             let active = s.active_endpoint == i
-                                            let fit_p = harmo.text_fit(mut v, ep.path, path_font, 160.0)
+                                            let fit_p = harmo.text_fit(mut v, ep.path, path_font, 152.0)
                                             v.row_ix(
                                                 i,
                                                 ui.Box {
                                                     w: .Fill
-                                                    h: .Fixed { pt: 28.0 }
+                                                    h: .Fixed { pt: 32.0 }
                                                     gap: 6.0
                                                     align: .Center
                                                     style: v.style(ui.Style {
                                                         bg: .Some(if active { t.primary_tint } else { ui.Color.clear() })
                                                         hover_bg: .Some(if active { t.primary_tint } else { t.bg_hover })
                                                         radius: harmo.RADIUS_SM
-                                                        pad: ui.Insets.xy(8.0, 0.0)
+                                                        pad: ui.Insets.xy(10.0, 0.0)
                                                     })
                                                 },
                                                 |mut v| {
@@ -1044,24 +1160,24 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                                         |move txt| .SetHistorySearch(move txt),
                                     )
                                     let lower_q = std.text.ascii_lower_str(s.history_search.trim())
-                                    v.scroll("hist", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }, |mut v| {
+                                    v.scroll("hist", ui.Box { w: .Fill, h: .Fill, gap: 3.0 }, |mut v| {
                                         for i in 0..s.history.len() {
                                             let idx = s.history.len() - 1u64 - i
                                             let h = s.history[idx]
                                             if lower_q.len() > 0u64 && !std.text.ascii_lower_str(h.url).contains(lower_q) { continue }
-                                            let fit_h = harmo.text_fit(mut v, h.path, path_font, 118.0)
+                                            let fit_h = harmo.text_fit(mut v, h.path, path_font, 110.0)
                                             v.row_ix(
                                                 h.id,
                                                 ui.Box {
                                                     w: .Fill
-                                                    h: .Fixed { pt: 28.0 }
+                                                    h: .Fixed { pt: 32.0 }
                                                     gap: 6.0
                                                     align: .Center
                                                     style: v.style(ui.Style {
                                                         bg: .Some(ui.Color.clear())
                                                         hover_bg: .Some(t.bg_hover)
                                                         radius: harmo.RADIUS_SM
-                                                        pad: ui.Insets.xy(8.0, 0.0)
+                                                        pad: ui.Insets.xy(10.0, 0.0)
                                                     })
                                                 },
                                                 |mut v| {

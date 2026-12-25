@@ -12,7 +12,7 @@ pub struct FieldSpec {
 
 priv fn field_top<Msg>(mut v: ui.View<Msg>, label: str, optional_label: str, description: str, t: Tokens) {
     if label == "" && description == "" { return }
-    v.col("top", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
+    v.col("top", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }, |mut v| {
         if label != "" {
             v.row("head", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2XS, align: .Center }, |mut v| {
                 v.text(
@@ -93,7 +93,8 @@ pub fn field<Msg>(
     t: Tokens,
     body: |mut ui.View<Msg>| -> (),
 ) {
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_2XS }, |mut v| {
+    let fg: f32 = if spec.description != "" { 12.0 } else { 8.0 }
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: fg }, |mut v| {
         field_top(mut v, spec.label, spec.optional_label, spec.description, t)
         body(mut v)
         field_err(mut v, spec.error, t)
@@ -125,7 +126,7 @@ pub fn text_input<Msg>(
     let has_text = spec.value.len() > 0u64
     let focus_border = if invalid { t.danger } else { t.primary }
 
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_2XS }, |mut v| {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, |mut v| {
         field_top(mut v, spec.label, spec.optional_label, spec.description, t)
         if spec.disabled {
             v.row(
@@ -242,7 +243,7 @@ pub fn text_area<Msg>(
         caret_ink: .Some(if invalid { t.danger } else { t.text })
     })
 
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_2XS }, |mut v| {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, |mut v| {
         field_top(mut v, spec.label, spec.optional_label, spec.description, t)
         v.col("box", ui.Box { w: .Fill, h: .Hug, gap: 2.0, style: frame_st }, |mut v| {
             for i in 0..lines.len() {
@@ -375,7 +376,7 @@ pub fn checkbox<Msg>(
     let row_id = v.scope_id().child(key)
     let align_v: ui.Align = if spec.description != "" { .Start } else { .Center }
 
-    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_2XS, align: align_v }, |mut v| {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: align_v }, |mut v| {
         if !spec.disabled {
             v.on_click(move msg)
             v.describe(if checked { ui.CHECKED } else { 0u8 }, if mixed { "mixed" } else { "" })
@@ -472,7 +473,7 @@ priv fn radio_row_inner<Msg>(
     let row_id = v.scope_id().child(key)
     let align_v: ui.Align = if description != "" { .Start } else { .Center }
 
-    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_2XS, align: align_v }, |mut v| {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: align_v }, |mut v| {
         if !disabled {
             v.on_click(move msg)
             v.describe(if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
@@ -571,7 +572,7 @@ pub fn radio_group<Msg>(
     pick: |u64| -> Msg,
 ) {
     if labels.len() == 0u64 { return }
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_XS }, |mut v| {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 12.0 }, |mut v| {
         for i in 0..labels.len() {
             v.row_ix(i, ui.Box { w: .Fill, h: .Hug }, |mut v| {
                 radio_row_inner(mut v, "opt", labels[i], "", i == selected, false, t, pick(i))
@@ -715,12 +716,12 @@ pub fn setting_switch<Msg>(
         ui.Box {
             w: .Fill
             h: .Hug
-            gap: SPACE_SM
+            gap: SPACE_MD
             align: .Center
-            style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 6.0) })
+            style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 10.0) })
         },
         |mut v| {
-            v.col("text", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2XS }, |mut v| {
+            v.col("text", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }, |mut v| {
                 v.text_box(
                     "title",
                     spec.title,
