@@ -8,9 +8,15 @@ if [ "$(uname -s)" = "Linux" ]; then
   if [ -z "${BLOOD_CC:-}" ]; then
     export BLOOD_CC="$root/scripts/blood-cc"
   fi
-  if [ ! -f /usr/local/include/webgpu/webgpu.h ] || [ ! -f /usr/local/lib/libwgpu_native.so ]; then
-    echo "Note: wgpu-native v29 not found in /usr/local/{include/webgpu,lib}." >&2
-    echo "      Building succeeds, but Linux GPU window rendering requires installing wgpu-native in /usr/local." >&2
+  has_wgpu=0
+  if [ -f /usr/include/webgpu/webgpu.h ] && [ -f /usr/lib/libwgpu_native.so ]; then
+    has_wgpu=1
+  elif [ -f /usr/local/include/webgpu/webgpu.h ] && [ -f /usr/local/lib/libwgpu_native.so ]; then
+    has_wgpu=1
+  fi
+  if [ "$has_wgpu" -eq 0 ]; then
+    echo "Note: wgpu-native v29 not found in /usr or /usr/local." >&2
+    echo "      Building succeeds, but Linux GPU window rendering requires wgpu-native (e.g. AUR 'wgpu-native' or /usr/local)." >&2
   fi
 fi
 

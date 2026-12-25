@@ -86,11 +86,11 @@ pub fn main() -> u8 {
 ```
 
 **Linux GPU prerequisite:** Blood's `ui` package links `wgpu-native v29` from
-`/usr/local/{include/webgpu,lib}` (plus system `wayland-client`, `xkbcommon`,
-`xcb`, `harfbuzz`, `freetype`, and `fontconfig` dev packages). Headless tests
-and compilation run without `wgpu-native`; install `wgpu-native v29` into
-`/usr/local` to open the live Vulkan/Wayland window. On macOS (Metal) and
-Windows (D3D12), no extra runtime libraries are required.
+`/usr` (e.g. `wgpu-native` from AUR / `omarchy pkg aur add wgpu-native` on Arch/Omarchy)
+or `/usr/local/{include/webgpu,lib}`, plus system `wayland-client`, `xkbcommon`,
+`xcb`, `harfbuzz`, `freetype`, and `fontconfig` dev packages. Headless tests
+and compilation run without `wgpu-native`. On macOS (Metal) and Windows
+(D3D12), no extra runtime libraries are required.
 
 **Showcase keyboard shortcuts:**
 - `1` / `2` / `3` / `4` — switch between Overview, Conversations, Components, and Alerts
