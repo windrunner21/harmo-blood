@@ -72,7 +72,7 @@ fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 
 pub fn main() -> u8 {
     provide { ui.WindowHost } {
-        ui.run("My App", 900.0, 620.0, Model {}, draw, on)
+        harmo.run("My App", 900.0, 620.0, Model {}, draw, on)
     }
 }
 ```
@@ -98,18 +98,21 @@ and compilation run without `wgpu-native`. On macOS (Metal) and Windows
 - `T` — cycle `Light` → `Dark` → `Blood` mode
 - `Escape` — close open Drawer or Dialog
 
-## Components (27 primitives)
+## Components & modules
 
 | Module | Public API |
 | --- | --- |
 | `tokens.blood` | `Mode` (`Light`, `Dark`, `Blood`), `Accent` (8 WCAG AA OKLCH accents), `Tokens.resolve`, `Tokens.blood`, golden-ratio spacing & type scale constants |
-| `actions.blood` | `button` (`Primary`/`Secondary`/`Tertiary`, `Default`/`Small`, `destructive`, `disabled`, `fill`), `close_button` |
+| `motion.blood` | Harmo-exact motion tokens (`MOTION_FAST` 150ms, `MOTION_NORMAL` 200ms, `MOTION_SWITCH` 200ms, `MOTION_TABS` 200ms, `MOTION_DIALOG` 200/150ms, `MOTION_DRAWER` 300/150ms, `MOTION_TOAST` 400/300ms) |
+| `icons.blood` | `Icon` GPU vector stroke set (`Close`, `Check`, `Minus`, `Search`, `ChevronsLeft/Right`, `Grid`, `Inbox`, `Layers`, `Bell`, `StatusSuccess/Error/Warning/Info`), `icon`, `icon_styled` |
+| `runner.blood` | `harmo.run` — native window loop with automatic Wayland/macOS/Windows pointer & I-beam cursor sync |
+| `actions.blood` | `button` (`Primary`/`Secondary`/`Tertiary`, `Default`/`Small`, `destructive`, `disabled`, `fill`), `icon_button`, `close_button` |
 | `inputs.blood` | `field`, `text_input`, `search_input`, `checkbox` (`Unchecked`/`Checked`/`Indeterminate`), `radio_row`, `radio_group`, `switch_control`, `setting_switch` |
 | `navigation.blood` | `tabs_sliding`, `segmented_sliding`, `sidebar`, `sidebar_section_label`, `sidebar_item` |
 | `surfaces.blood` | `card` (`Tinted`/`Raised`), `section`, `divider`, `stat_group`, `stat_tile`, `empty_state` |
 | `display.blood` | `status`, `status_color`, `tag`, `badge`, `kbd`, `avatar`, `table_header`, `table_row` |
 | `feedback.blood` | `meter`, `banner_with_action`, `toaster_stack` (Sonner-style stacked deck with hover fan-out) |
-| `overlays.blood` | `dialog`, `drawer` |
+| `overlays.blood` | `dialog` (200ms enter / 150ms exit), `drawer` (300ms right-edge slide-in / 150ms slide-out) |
 | `controls.blood` | `accent_swatches`, `mode_picker` |
 
 ## Theming & custom brand colors
@@ -130,7 +133,10 @@ package.lock                 BLAKE3-verified Blood 0.0.22 dependencies (zero ven
 pkg/harmo/                   Pure reusable UI library (`name: "harmo"`, `caps: []`)
   package.blood              Library manifest + test batch
   tokens.blood               Generated WCAG AA OKLCH tokens + Blood mode
-  actions.blood              Button, CloseButton
+  motion.blood               Harmo-exact 150/200/300/400ms zero-overshoot motion tokens
+  icons.blood                GPU vector SDF stroke icons (`v.canvas_static`)
+  runner.blood               `harmo.run` native loop with automatic pointer/I-beam cursors
+  actions.blood              Button, IconButton, CloseButton
   inputs.blood               Field, TextInput, SearchInput, Checkbox, Radio, Switch, SettingSwitch
   navigation.blood           Sliding Tabs, Segmented, collapsible Sidebar
   surfaces.blood             Card, Section, Divider, StatGroup/StatTile, EmptyState

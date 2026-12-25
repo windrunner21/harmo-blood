@@ -1,10 +1,10 @@
 // Harmo feedback components: spring Meter, Banner with action, and Sonner-style
-// stacked GPU Toaster.
+// stacked GPU Toaster with Harmo-exact 20x20 vector status icons and 400ms motion.
 namespace harmo
 
-/// Harmo Meter: full-width responsive progress bar animated by Blood's GLIDE spring.
+/// Harmo Meter: full-width responsive progress bar animated on Harmo's 200ms motion token.
 pub fn meter<Msg>(mut v: ui.View<Msg>, key: str, ratio: f32, t: Tokens) {
-    let clamped = ui.clamp01(v.spring("${key}-val", ui.clamp01(ratio), ui.motion.GLIDE))
+    let clamped = ui.clamp01(v.spring("${key}-val", ui.clamp01(ratio), MOTION_NORMAL))
     let rest = 1.0 - clamped
     let cols: [ui.GridTrack; 2] = if clamped <= 0.001 {
         [.Fixed { pt: 0.0 }, .Fr { n: 1.0 }]
@@ -52,16 +52,7 @@ pub struct BannerSpec {
     pub action_label: str = ""
 }
 
-priv fn status_glyph(kind: StatusKind) -> str {
-    match kind {
-        .Success => "✓"
-        .Warning => "!"
-        .Error => "×"
-        .Info | .Neutral => "i"
-    }
-}
-
-/// Harmo Banner: bordered surface with status mark, message, and optional secondary action.
+/// Harmo Banner: bordered surface with 20x20 Harmo outline status icon, message, and optional action.
 pub fn banner_with_action<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -88,31 +79,7 @@ pub fn banner_with_action<Msg>(
             })
         },
         |mut v| {
-            v.row(
-                "icon",
-                ui.Box {
-                    w: .Fixed { pt: 20.0 }
-                    h: .Fixed { pt: 20.0 }
-                    align: .Center
-                    justify: .Center
-                    style: v.style(ui.Style {
-                        bg: .Some(status_color(t, spec.kind).with_alpha(0.14))
-                        corners: .Capsule
-                    })
-                },
-                |mut v| {
-                    v.decorative()
-                    v.text(
-                        "m",
-                        status_glyph(spec.kind),
-                        v.style(ui.Style {
-                            font: ui.Font.aligned(FONT_2XS, ui.FACE_BOLD, .Center)
-                            text_trim: .Cap
-                            color: .Some(status_color(t, spec.kind))
-                        }),
-                    )
-                },
-            )
+            icon(mut v, "icon", Icon.for_status(spec.kind), 20.0, status_color(t, spec.kind))
             v.text_box(
                 "msg",
                 spec.message,
@@ -149,9 +116,10 @@ pub struct ToastEntry {
 }
 
 /// Harmo Sonner-style Stacked GPU Toaster:
+/// - Keeps its deck host mounted so the first toast smoothly enters (400ms) and the last exits.
+/// - Renders exact Harmo 20x20 outline status icons (`StatusSuccess`, `StatusError`, `StatusWarning`, `StatusInfo`).
 /// - Newest toast sits in front; older toasts stack behind at 95% / 90% scale and +14 pt lift.
-/// - Back cards hide inner text while collapsed so the stack reads as one tight deck.
-/// - Hovering anywhere over the deck (`v.hover_within`) fans every toast out on GLIDE springs.
+/// - Hovering anywhere over the deck (`v.hover_within`) fans every toast out on 400ms Harmo springs.
 pub fn toaster_stack<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -160,13 +128,8 @@ pub fn toaster_stack<Msg: std.Clone>(
     move noop: Msg,
     on_dismiss: |u64| -> Msg,
 ) {
-    if items.len() == 0u64 {
-        let _ = move noop
-        return
-    }
-
     let toast_w: f32 = 420.0
-    let toast_h: f32 = 60.0
+    let toast_h: f32 = 62.0
     let toast_gap: f32 = SPACE_XS
     let collapse_step: f32 = 14.0
 
@@ -174,13 +137,15 @@ pub fn toaster_stack<Msg: std.Clone>(
     let deck_id = v.scope_id().child(key).child("deck")
     let expanded = n > 1u64 && v.hover_within(deck_id)
 
-    let visible_collapsed: u64 = if n > 3u64 { 3u64 } else { n }
-    let target_deck_h: f32 = if expanded {
+    let target_deck_h: f32 = if n <= 1u64 {
+        toast_h
+    } else if expanded {
         toast_h * n.to_f32() + toast_gap * (n - 1u64).to_f32()
     } else {
+        let visible_collapsed: u64 = if n > 3u64 { 3u64 } else { n }
         toast_h + collapse_step * (visible_collapsed - 1u64).to_f32()
     }
-    let deck_h = ui.nonneg_f32(v.spring("${key}-h", target_deck_h, ui.motion.GLIDE))
+    let deck_h = ui.nonneg_f32(v.spring("${key}-h", target_deck_h, MOTION_TOAST))
 
     v.col(
         key,
@@ -200,24 +165,26 @@ pub fn toaster_stack<Msg: std.Clone>(
                 "deck",
                 ui.Box {
                     w: .Fixed { pt: toast_w }
-                    h: .Fixed { pt: deck_h }
+                    h: .Fixed { pt: if deck_h < 1.0 { 1.0 } else { deck_h } }
                     style: v.style(ui.Style { overlay: true, blocks_input: false })
                 },
                 |mut v| {
-                    v.rect(
-                        "bridge",
-                        ui.Box {
-                            w: .Fill
-                            h: .Fill
-                            style: v.style(ui.Style {
-                                bg: .Some(ui.Color.clear())
-                                color: .Some(ui.Color.clear())
-                                font: ui.Font.sized(0.0, 0u8)
-                            })
-                        },
-                    )
-                    v.on_click(noop.clone())
-                    v.decorative()
+                    if n > 0u64 {
+                        v.rect(
+                            "bridge",
+                            ui.Box {
+                                w: .Fill
+                                h: .Fill
+                                style: v.style(ui.Style {
+                                    bg: .Some(ui.Color.clear())
+                                    color: .Some(ui.Color.clear())
+                                    font: ui.Font.sized(0.0, 0u8)
+                                })
+                            },
+                        )
+                        v.on_click(noop.clone())
+                        v.decorative()
+                    }
 
                     for i in 0..n {
                         let id = items[i].id
@@ -240,10 +207,10 @@ pub fn toaster_stack<Msg: std.Clone>(
                         let target_card_op: f32 = if !expanded && depth > 2u64 { 0.0 } else { 1.0 }
                         let target_body_op: f32 = if !expanded && depth > 0u64 { 0.0 } else { 1.0 }
 
-                        let lift = ui.nonneg_f32(v.spring("ty-${id}", target_lift, ui.motion.GLIDE))
-                        let sc = v.spring("ts-${id}", target_scale, ui.motion.GLIDE)
-                        let card_op = ui.clamp01(v.spring("to-${id}", target_card_op, ui.motion.SNAP))
-                        let body_op = ui.clamp01(v.spring("tb-${id}", target_body_op, ui.motion.SNAP))
+                        let lift = ui.nonneg_f32(v.spring("ty-${id}", target_lift, MOTION_TOAST))
+                        let sc = v.spring("ts-${id}", target_scale, MOTION_TOAST)
+                        let card_op = ui.clamp01(v.spring("to-${id}", target_card_op, MOTION_TOAST))
+                        let body_op = ui.clamp01(v.spring("tb-${id}", target_body_op, MOTION_NORMAL))
                         let card_w = ui.nonneg_f32(toast_w * sc)
                         let card_h = ui.nonneg_f32(toast_h * sc)
 
@@ -275,7 +242,7 @@ pub fn toaster_stack<Msg: std.Clone>(
                                             border_w: 1.0
                                             border: .Some(t.border)
                                             radius: RADIUS
-                                            pad: ui.Insets.xy(14.0, 10.0)
+                                            pad: ui.Insets.xy(SPACE_SM, SPACE_XS)
                                             shadow_blur: 14.0
                                             shadow_dy: 5.0
                                             shadow_alpha: if t.mode.is_dark() { 0.52 } else { 0.12 }
@@ -283,37 +250,17 @@ pub fn toaster_stack<Msg: std.Clone>(
                                             clip_children: true
                                             fade_enter: true
                                             fade_exit: true
-                                            enter_dy: 28.0
-                                            transition: .Curve(ui.motion.POP.enter)
+                                            enter_dy: 32.0
                                         })
                                     },
                                     |mut v| {
-                                        v.on_click(noop.clone())
-                                        v.row(
+                                        icon_styled(
+                                            mut v,
                                             "icon",
-                                            ui.Box {
-                                                w: .Fixed { pt: 22.0 }
-                                                h: .Fixed { pt: 22.0 }
-                                                align: .Center
-                                                justify: .Center
-                                                style: v.style(ui.Style {
-                                                    bg: .Some(status_color(t, kind).with_alpha(0.14))
-                                                    corners: .Capsule
-                                                    opacity: body_op
-                                                })
-                                            },
-                                            |mut v| {
-                                                v.decorative()
-                                                v.text(
-                                                    "m",
-                                                    status_glyph(kind),
-                                                    v.style(ui.Style {
-                                                        font: ui.Font.aligned(FONT_2XS, ui.FACE_BOLD, .Center)
-                                                        text_trim: .Cap
-                                                        color: .Some(status_color(t, kind))
-                                                    }),
-                                                )
-                                            },
+                                            Icon.for_status(kind),
+                                            20.0,
+                                            status_color(t, kind),
+                                            v.style(ui.Style { opacity: body_op }),
                                         )
                                         v.col("body", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
                                             v.text_box(
@@ -342,26 +289,28 @@ pub fn toaster_stack<Msg: std.Clone>(
                                             }
                                         })
                                         if expanded || depth == 0u64 {
-                                            let x_id = v.scope_id().child("x")
-                                            v.button_box(
-                                                "x",
-                                                "×",
-                                                .Fixed { pt: 24.0 },
-                                                .Fixed { pt: 24.0 },
-                                                v.style(ui.Style {
-                                                    font: ui.Font.aligned(15.0, ui.FACE_REGULAR, .Center)
-                                                    text_trim: .Cap
-                                                    bg: .Some(ui.Color.clear())
-                                                    hover_bg: .Some(t.bg_hover)
-                                                    pressed_bg: .Some(t.bg_active)
-                                                    color: .Some(t.text_tertiary)
-                                                    hover_color: .Some(t.text)
-                                                    opacity: body_op
-                                                    radius: 6.0
-                                                    pad: ui.Insets.zero()
-                                                    focus_for: x_id
-                                                }),
-                                                on_dismiss(id),
+                                            v.row(
+                                                "x-wrap",
+                                                ui.Box {
+                                                    w: .Hug
+                                                    h: .Hug
+                                                    style: v.style(ui.Style { opacity: body_op })
+                                                },
+                                                |mut v| {
+                                                    icon_button(
+                                                        mut v,
+                                                        "x",
+                                                        IconButtonSpec {
+                                                            label: "Dismiss notification"
+                                                            icon: .Close
+                                                            size: 28.0
+                                                            icon_size: 16.0
+                                                            radius: 6.0
+                                                        },
+                                                        t,
+                                                        on_dismiss(id),
+                                                    )
+                                                },
                                             )
                                         }
                                     },
@@ -373,4 +322,5 @@ pub fn toaster_stack<Msg: std.Clone>(
             )
         },
     )
+    let _ = move noop
 }

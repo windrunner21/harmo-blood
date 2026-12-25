@@ -159,27 +159,16 @@ pub fn search_input<Msg>(
             gap: SPACE_2XS
             align: .Center
             style: v.style(ui.Style {
-                bg: .Some(t.bg)
+                bg: .Some(t.bg_secondary)
                 border_w: 1.0
                 border: .Some(t.border)
                 hover_border: .Some(t.border_control)
                 radius: RADIUS
                 pad: ui.Insets.xy(10.0, 0.0)
-                shadow_blur: 2.0
-                shadow_dy: 1.0
-                shadow_alpha: if t.mode.is_dark() { 0.0 } else { 0.04 }
             })
         },
         |mut v| {
-            v.text(
-                "glyph",
-                "/",
-                v.style(ui.Style {
-                    font: ui.Font.sized(FONT_XS, ui.FACE_MONO)
-                    text_trim: .Cap
-                    color: .Some(t.text_tertiary)
-                }),
-            )
+            icon(mut v, "glyph", .Search, 18.0, t.text_tertiary)
             v.field(
                 "field",
                 spec.placeholder,
@@ -188,24 +177,11 @@ pub fn search_input<Msg>(
                 |move text| on_change(move text),
             )
             if has_text {
-                let clear_id = v.scope_id().child("clear")
-                v.button_box(
+                icon_button(
+                    mut v,
                     "clear",
-                    "×",
-                    .Fixed { pt: 22.0 },
-                    .Fixed { pt: 22.0 },
-                    v.style(ui.Style {
-                        font: ui.Font.aligned(15.0, ui.FACE_REGULAR, .Center)
-                        text_trim: .Cap
-                        bg: .Some(ui.Color.clear())
-                        hover_bg: .Some(t.bg_hover)
-                        pressed_bg: .Some(t.bg_active)
-                        color: .Some(t.text_tertiary)
-                        hover_color: .Some(t.text)
-                        radius: 4.0
-                        pad: ui.Insets.zero()
-                        focus_for: clear_id
-                    }),
+                    IconButtonSpec { label: "Clear search", icon: .Close, size: 24.0, icon_size: 16.0, radius: 4.0 },
+                    t,
                     move on_clear,
                 )
             } else {
@@ -285,41 +261,23 @@ pub fn checkbox<Msg>(
                 v.row(
                     "box",
                     ui.Box {
-                        w: .Fixed { pt: 16.0 }
-                        h: .Fixed { pt: 16.0 }
+                        w: .Fixed { pt: 20.0 }
+                        h: .Fixed { pt: 20.0 }
                         align: .Center
                         justify: .Center
                         style: v.style(ui.Style {
                             radius: RADIUS_SM
-                            border_w: if active { 0.0 } else { 1.5 }
-                            bg: .Some(if active { t.primary_fill } else { t.bg })
-                            border: if active { .None } else { .Some(t.border_control) }
+                            border_w: 1.5
+                            bg: .Some(if active { t.primary_tint } else { ui.Color.clear() })
+                            border: .Some(if active { t.primary } else { t.border_control })
                             focus_for: hit_id
                         })
                     },
                     |mut v| {
                         if checked {
-                            v.text(
-                                "check",
-                                "✓",
-                                v.style(ui.Style {
-                                    font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Center)
-                                    text_trim: .Cap
-                                    color: .Some(t.on_primary)
-                                }),
-                            )
+                            icon(mut v, "check", .Check, 14.0, t.primary)
                         } else if mixed {
-                            v.rect(
-                                "dash",
-                                ui.Box {
-                                    w: .Fixed { pt: 8.0 }
-                                    h: .Fixed { pt: 2.0 }
-                                    style: v.style(ui.Style {
-                                        bg: .Some(t.on_primary)
-                                        corners: .Capsule
-                                    })
-                                },
-                            )
+                            icon(mut v, "dash", .Minus, 14.0, t.primary)
                         }
                     },
                 )
@@ -491,7 +449,7 @@ pub fn radio_group<Msg>(
     })
 }
 
-/// Harmo Switch: 44x24 capsule with 20x20 thumb, 2 pt inset, 120fps spring slide, and primary fill.
+/// Harmo Switch: 44x24 capsule with 20x20 thumb, 2 pt inset, 200ms Harmo spring slide, and primary fill.
 pub fn switch_control<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -500,9 +458,10 @@ pub fn switch_control<Msg>(
     t: Tokens,
     move msg: Msg,
 ) {
-    let response = ui.motion.SNAP.enter
     let owner = v.scope_id().child(key)
-    let left_inset: f32 = if checked { SWITCH_WIDTH - SWITCH_THUMB - 2.0 } else { 2.0 }
+    let p = ui.clamp01(v.spring("${key}-on", if checked { 1.0 } else { 0.0 }, MOTION_SWITCH))
+    let travel: f32 = SWITCH_WIDTH - SWITCH_THUMB - 4.0
+    let left_inset: f32 = 2.0 + p * travel
     let right_inset: f32 = SWITCH_WIDTH - SWITCH_THUMB - left_inset
 
     v.stack(key, ui.Box { w: .Fixed { pt: SWITCH_WIDTH }, h: .Fixed { pt: SWITCH_HEIGHT } }, |mut v| {
@@ -527,8 +486,7 @@ pub fn switch_control<Msg>(
                         style: v.style(ui.Style {
                             corners: .Capsule
                             bg: .Some(t.primary_fill)
-                            opacity: if checked { 1.0 } else { 0.0 }
-                            transition: .Curve(response)
+                            opacity: p
                         })
                     },
                     |mut _v| {},
@@ -551,7 +509,6 @@ pub fn switch_control<Msg>(
                                 style: v.style(ui.Style {
                                     corners: .Capsule
                                     bg: .Some(t.switch_thumb)
-                                    transition: .Curve(response)
                                     shadow_blur: 3.0
                                     shadow_dy: 1.0
                                     shadow_alpha: 0.22

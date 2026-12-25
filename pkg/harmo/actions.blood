@@ -179,20 +179,73 @@ pub fn button<Msg>(
     v.button_box(key, label, w, .Fixed { pt: h }, st, move msg)
 }
 
-/// Compact 28x28 square close button ("×") for Dialogs and Drawers, optically centered.
-pub fn close_button<Msg>(mut v: ui.View<Msg>, key: str, t: Tokens, move msg: Msg) {
-    let id = v.scope_id().child(key)
-    let st = v.style(ui.Style {
-        font: ui.Font.aligned(17.0, ui.FACE_REGULAR, .Center)
-        text_trim: .Cap
-        bg: .Some(ui.Color.clear())
-        hover_bg: .Some(t.bg_hover)
-        pressed_bg: .Some(t.bg_active)
-        color: .Some(t.text_tertiary)
-        hover_color: .Some(t.text)
-        radius: 6.0
-        pad: ui.Insets.zero()
-        focus_for: id
+/// Configuration for `harmo.icon_button`.
+pub struct IconButtonSpec {
+    pub label: str
+    pub icon: Icon
+    pub size: f32 = CONTROL_HEIGHT
+    pub icon_size: f32 = 20.0
+    pub radius: f32 = RADIUS
+}
+
+/// Square Harmo icon-only button with crisp GPU vector icon and Paint-only hover feedback.
+pub fn icon_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: IconButtonSpec,
+    t: Tokens,
+    move msg: Msg,
+) {
+    let sz: f32 = if spec.size > 0.0 { spec.size } else { CONTROL_HEIGHT }
+    let icsz: f32 = if spec.icon_size > 0.0 { spec.icon_size } else { 20.0 }
+    v.stack(key, ui.Box { w: .Fixed { pt: sz }, h: .Fixed { pt: sz } }, |mut v| {
+        let hit_id = v.scope_id().child("hit")
+        v.button_box(
+            "hit",
+            spec.label,
+            .Fill,
+            .Fill,
+            v.style(ui.Style {
+                font: ui.Font.sized(0.0, 0u8)
+                bg: .Some(ui.Color.clear())
+                hover_bg: .Some(t.bg_hover)
+                pressed_bg: .Some(t.bg_active)
+                color: .Some(ui.Color.clear())
+                radius: spec.radius
+                pad: ui.Insets.zero()
+                focus_for: hit_id
+            }),
+            move msg,
+        )
+        v.row(
+            "ic-wrap",
+            ui.Box {
+                w: .Fill
+                h: .Fill
+                align: .Center
+                justify: .Center
+                style: v.style(ui.Style {
+                    opacity: 0.68
+                    hover_opacity: .Some(1.0)
+                    pressed_opacity: .Some(1.0)
+                    inherit_hover: true
+                })
+            },
+            |mut v| {
+                v.decorative()
+                icon(mut v, "glyph", spec.icon, icsz, t.text)
+            },
+        )
     })
-    v.button_box(key, "×", .Fixed { pt: 28.0 }, .Fixed { pt: 28.0 }, st, move msg)
+}
+
+/// Harmo 34x34 close button with crisp 20x20 vector X for Dialogs and Drawers.
+pub fn close_button<Msg>(mut v: ui.View<Msg>, key: str, t: Tokens, move msg: Msg) {
+    icon_button(
+        mut v,
+        key,
+        IconButtonSpec { label: "Close", icon: .Close, size: CONTROL_HEIGHT, icon_size: 20.0, radius: RADIUS },
+        t,
+        move msg,
+    )
 }

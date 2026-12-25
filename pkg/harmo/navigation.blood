@@ -19,8 +19,8 @@ pub fn tabs_sliding<Msg>(
         if i < widths.len() { target_x += widths[i] + gap }
     }
     let target_w: f32 = if active < widths.len() { widths[active] } else { 80.0 }
-    let x = ui.nonneg_f32(v.spring("${key}-x", target_x, ui.motion.GLIDE))
-    let w = ui.nonneg_f32(v.spring("${key}-w", target_w, ui.motion.SNAP))
+    let x = ui.nonneg_f32(v.spring("${key}-x", target_x, MOTION_TABS))
+    let w = ui.nonneg_f32(v.spring("${key}-w", target_w, MOTION_TABS))
 
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 }, |mut v| {
         v.row("list", ui.Box { w: .Fill, h: .Hug, gap, align: .End }, |mut v| {
@@ -92,7 +92,7 @@ pub fn segmented_sliding<Msg>(
     let count = labels.len()
     let total_w = item_w * count.to_f32() + gap * (if count > 0u64 { (count - 1u64).to_f32() } else { 0.0 }) + 4.0
     let target_x = active.to_f32() * (item_w + gap)
-    let pill_x = ui.nonneg_f32(v.spring("${key}-x", target_x, ui.motion.GLIDE))
+    let pill_x = ui.nonneg_f32(v.spring("${key}-x", target_x, MOTION_TABS))
 
     v.stack(
         key,
@@ -170,7 +170,7 @@ pub struct SidebarSpec {
     pub brand: str
     pub brand_mark: str = "H"
     pub collapsed: bool = false
-    pub expanded_width: f32 = 216.0
+    pub expanded_width: f32 = 228.0
     pub collapsed_width: f32 = 60.0
 }
 
@@ -186,7 +186,7 @@ pub fn sidebar<Msg>(
     body: |mut ui.View<Msg>| -> (),
 ) {
     let target_w: f32 = if spec.collapsed { spec.collapsed_width } else { spec.expanded_width }
-    let width = ui.nonneg_f32(v.spring("${key}-w", target_w, ui.motion.GLIDE))
+    let width = ui.nonneg_f32(v.spring("${key}-w", target_w, MOTION_SIDEBAR))
 
     v.row(key, ui.Box { w: .Fixed { pt: width }, h: .Fill, gap: 0.0 }, |mut v| {
         v.col(
@@ -249,24 +249,17 @@ pub fn sidebar<Msg>(
                             )
                             v.space()
                         }
-                        let toggle_id = v.scope_id().child("toggle")
-                        v.button_box(
+                        icon_button(
+                            mut v,
                             "toggle",
-                            if spec.collapsed { "»" } else { "«" },
-                            .Fixed { pt: 28.0 },
-                            .Fixed { pt: 28.0 },
-                            v.style(ui.Style {
-                                font: ui.Font.aligned(FONT_SM, ui.FACE_MEDIUM, .Center)
-                                text_trim: .Cap
-                                bg: .Some(ui.Color.clear())
-                                hover_bg: .Some(t.bg_hover)
-                                pressed_bg: .Some(t.bg_active)
-                                color: .Some(t.text_tertiary)
-                                hover_color: .Some(t.text)
+                            IconButtonSpec {
+                                label: if spec.collapsed { "Expand sidebar" } else { "Collapse sidebar" }
+                                icon: if spec.collapsed { .ChevronsRight } else { .ChevronsLeft }
+                                size: 30.0
+                                icon_size: 18.0
                                 radius: 6.0
-                                pad: ui.Insets.zero()
-                                focus_for: toggle_id
-                            }),
+                            },
+                            t,
                             move on_toggle,
                         )
                     },
@@ -318,7 +311,7 @@ pub fn sidebar_section_label<Msg>(
 /// Configuration for `harmo.sidebar_item`.
 pub struct SidebarItemSpec {
     pub label: str
-    pub glyph: str = "•"
+    pub icon: Icon = .Grid
     pub badge: str = ""
     pub active: bool = false
     pub collapsed: bool = false
@@ -362,22 +355,14 @@ pub fn sidebar_item<Msg>(
             ui.Box {
                 w: .Fill
                 h: .Fill
-                gap: SPACE_XS
+                gap: 8.0
                 align: .Center
                 justify: if spec.collapsed { .Center } else { .Start }
-                style: v.style(ui.Style { pad: ui.Insets.xy(if spec.collapsed { 0.0 } else { 10.0 }, 0.0) })
+                style: v.style(ui.Style { pad: ui.Insets.xy(if spec.collapsed { 0.0 } else { 8.0 }, 0.0) })
             },
             |mut v| {
                 v.decorative()
-                v.text(
-                    "g",
-                    spec.glyph,
-                    v.style(ui.Style {
-                        font: ui.Font.aligned(FONT_XS, ui.FACE_MONO, .Center)
-                        text_trim: .Cap
-                        color: .Some(ink)
-                    }),
-                )
+                icon(mut v, "g", spec.icon, 18.0, ink)
                 if !spec.collapsed {
                     v.text(
                         "l",

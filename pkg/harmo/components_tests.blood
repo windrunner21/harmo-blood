@@ -5,6 +5,8 @@ namespace harmo
 priv enum KitMsg {
     Noop
     Click
+    ToggleDrawer
+    ToggleDialog
     Input(str)
     Pick(u64)
     SetAccent(Accent)
@@ -33,6 +35,8 @@ priv const KIT_HEADERS: [str; 3] = ["ITEM", "STATUS", "PRIORITY"]
 
 priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
     let t = Tokens.resolve(s.mode, s.accent)
+    v.key(.Char { ch: 'd' }, ui.Mods {}, .ToggleDrawer)
+    v.key(.Char { ch: 'm' }, ui.Mods {}, .ToggleDialog)
     v.stack("root", ui.Box.fill(), |mut v| {
         v.row(
             "shell",
@@ -51,7 +55,7 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
                         "n1",
                         SidebarItemSpec {
                             label: "Overview"
-                            glyph: "◈"
+                            icon: .Grid
                             badge: "3"
                             active: true
                             collapsed: s.collapsed
@@ -200,10 +204,10 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
                 )
             },
         )
-        dialog(mut v, "dlg", s.dialog_open, "Confirm", t, .Click) { mut v =>
+        dialog(mut v, "dlg", s.dialog_open, "Confirm", t, .ToggleDialog) { mut v =>
             v.text("body", "Proceed with update?", v.style(ui.Style { color: .Some(t.text_secondary) }))
         }
-        drawer(mut v, "drw", s.drawer_open, "Details", 340.0, t, .Click) { mut v =>
+        drawer(mut v, "drw", s.drawer_open, "Details", 340.0, t, .ToggleDrawer) { mut v =>
             v.text("body", "Drawer content.", v.style(ui.Style { color: .Some(t.text_secondary) }))
         }
         toaster_stack(mut v, "tst", s.toasts.view_of(), t, .Noop) { id => .Dismiss(id) }
@@ -245,10 +249,13 @@ test "full Harmo component kit renders with zero layout lint findings across Lig
             toasts: [
                 ToastEntry { id: 1u64, kind: .Success, title: "Saved", description: "Tokens synced." },
                 ToastEntry { id: 2u64, kind: .Info, title: "Exported", description: "CSV ready." },
+                ToastEntry { id: 3u64, kind: .Warning, title: "Latency", description: "Carrier elevated." },
+                ToastEntry { id: 4u64, kind: .Error, title: "Webhook", description: "HTTP 502 retry." },
             ]
         }
         let scene = ui.Scene.open<KitMsg>(256u64, 1280.0, 820.0)
         let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+        assert sh.core.fb.strokes.len() > 12u64
         let findings = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig {})
         let report = "mode=${m.label()} findings=${findings.len()}"
         for i in 0..findings.len() {
@@ -256,4 +263,89 @@ test "full Harmo component kit renders with zero layout lint findings across Lig
         }
         assert report == "mode=${m.label()} findings=0"
     }
+}
+
+priv fn on_kit(mut s: KitState, move msg: KitMsg, move cmds: ui.Cmds<KitMsg>) -> ui.Cmds<KitMsg> {
+    match move msg {
+        .Noop | .Click => {}
+        .ToggleDrawer => s.drawer_open = !s.drawer_open
+        .ToggleDialog => s.dialog_open = !s.dialog_open
+        .Input(q) => s.query = move q
+        .Pick(i) => s.tab = i
+        .SetAccent(a) => s.accent = a
+        .SetMode(m) => s.mode = m
+        .Dismiss(_) => {}
+    }
+    move cmds
+}
+
+priv fn find_panel_x(scene: ui.Scene<KitMsg>, id: ui.Id) -> Option<f32> {
+    let d = scene.slab.v.decl
+    let s = scene.slab.shown
+    for i in 0..d.len() {
+        if d.id[i] == id { return .Some(s.presented[i].x) }
+    }
+    .None
+}
+
+test "drawer slides smoothly in from right and back out on close, dialog animates enter and exit" {
+    let sh = ui.Window.headless(.Dark)
+    let state = KitState {}
+    let scene = ui.Scene.open<KitMsg>(256u64, 1280.0, 820.0)
+    let panel_id = ui.Id.root().child("root").child("drw").child("anchor").child("viewport").child("panel")
+
+    // Frame 0: closed, panel not mounted
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    assert find_panel_x(scene, panel_id) is .None
+
+    // Open drawer via real shortcut: slides from right edge (1280) leftward toward 940 over 300ms
+    scene.input_with(mut state, .Key { key: .Char { ch: 'd' } }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    assert state.drawer_open
+    scene.input_with(mut state, .Tick { now_ns: 90_000_000u64 }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    let .Some(x_mid_in) = find_panel_x(scene, panel_id) else { assert false; return }
+    assert x_mid_in > 950.0 && x_mid_in < 1275.0
+
+    // Settle open (~700ms): flush at 940.0 with zero layout lint findings
+    scene.input_with(mut state, .Tick { now_ns: 700_000_000u64 }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    let .Some(x_open) = find_panel_x(scene, panel_id) else { assert false; return }
+    assert x_open >= 939.5 && x_open <= 941.0
+    let findings_open = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig {})
+    assert findings_open.len() == 0u64
+
+    // Close drawer via Escape: stays mounted mid-exit while sliding back off-screen right over 150ms
+    scene.input_with(mut state, .Key { key: .Escape }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    assert !state.drawer_open
+    scene.input_with(mut state, .Tick { now_ns: 745_000_000u64 }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    let .Some(x_mid_out) = find_panel_x(scene, panel_id) else { assert false; return }
+    assert x_mid_out > x_open + 10.0 && x_mid_out < 1279.0
+
+    // Settle closed (~1200ms): cleanly unmounts
+    scene.input_with(mut state, .Tick { now_ns: 1_200_000_000u64 }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    assert find_panel_x(scene, panel_id) is .None
+
+    // Dialog open -> settle -> close via Escape -> stay mounted mid-exit -> unmount
+    let dlg_id = ui.Id.root().child("root").child("dlg").child("center").child("mid").child("panel")
+    scene.input_with(mut state, .Key { key: .Char { ch: 'm' } }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    scene.input_with(mut state, .Tick { now_ns: 1_800_000_000u64 }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    assert find_panel_x(scene, dlg_id) is .Some(_)
+    let findings_dlg = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig {})
+    assert findings_dlg.len() == 0u64
+
+    scene.input_with(mut state, .Key { key: .Escape }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    assert !state.dialog_open
+    scene.input_with(mut state, .Tick { now_ns: 1_840_000_000u64 }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    assert find_panel_x(scene, dlg_id) is .Some(_)
+    scene.input_with(mut state, .Tick { now_ns: 2_300_000_000u64 }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    assert find_panel_x(scene, dlg_id) is .None
 }

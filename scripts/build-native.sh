@@ -22,8 +22,8 @@ fi
 
 mkdir -p "$root/dist"
 if command -v blood >/dev/null 2>&1; then
-  blood --db "$root/.blood/db" build harmo.showcase.main -o "$root/dist/harmo-showcase"
+  blood --db "$root/.blood/db" build --release harmo.showcase.main -o "$root/dist/harmo-showcase"
 else
-  mise exec -- blood --db "$root/.blood/db" build harmo.showcase.main -o "$root/dist/harmo-showcase"
+  mise exec -- blood --db "$root/.blood/db" build --release harmo.showcase.main -o "$root/dist/harmo-showcase"
 fi
-echo "Built native GPU binary: $root/dist/harmo-showcase"
+echo "Built optimized release GPU binary: $root/dist/harmo-showcase"

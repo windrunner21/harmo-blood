@@ -1,0 +1,189 @@
+// Crisp GPU vector icons drawn via Blood's analytic SDF stroke canvas (`v.canvas_static`).
+// Paths and proportions match @harmo-ui/css and @harmo-ui/js (1.5px rounded-cap strokes on a
+// 20x20 grid, scaled cleanly to any point size with zero bitmap blur and zero per-frame allocs).
+namespace harmo
+
+/// Built-in Harmo vector icon glyphs rendered directly on the GPU stroke pipeline.
+@derive(Copy, Eq, Show)
+pub enum Icon {
+    Close
+    Check
+    Minus
+    Search
+    ChevronsLeft
+    ChevronsRight
+    Grid
+    Inbox
+    Layers
+    Bell
+    StatusSuccess
+    StatusError
+    StatusWarning
+    StatusInfo
+}
+
+/// Maps a Harmo `StatusKind` to its exact Harmo outline status icon.
+pub fn Icon.for_status(kind: StatusKind) -> Icon {
+    match kind {
+        .Success => .StatusSuccess
+        .Error => .StatusError
+        .Warning => .StatusWarning
+        .Info | .Neutral => .StatusInfo
+    }
+}
+
+priv fn pt(x: f32, y: f32, k: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(x * k, y * k)
+}
+
+priv fn stroke_box(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, k: f32, st: ui.canvas.StrokeStyle) {
+    let a = pt(x0, y0, k)
+    let b = pt(x1, y0, k)
+    let d = pt(x1, y1, k)
+    let e = pt(x0, y1, k)
+    c.line(a, b, st)
+    c.line(b, d, st)
+    c.line(d, e, st)
+    c.line(e, a, st)
+}
+
+priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
+    let k: f32 = size / 20.0
+    let raw_w: f32 = 1.65 * k
+    let sw: f32 = if raw_w < 1.35 { 1.35 } else { raw_w }
+    let st = ui.canvas.StrokeStyle { width: sw, ink, caps: ui.CAP_ROUND }
+    let dot_st = ui.canvas.StrokeStyle { width: sw * 1.25, ink, caps: ui.CAP_ROUND }
+
+    match kind {
+        .Close => {
+            c.line(pt(5.0, 5.0, k), pt(15.0, 15.0, k), st)
+            c.line(pt(15.0, 5.0, k), pt(5.0, 15.0, k), st)
+        }
+        .Check => {
+            let bold_st = ui.canvas.StrokeStyle { width: sw * 1.15, ink, caps: ui.CAP_ROUND }
+            c.line(pt(4.5, 10.5, k), pt(8.4, 14.3, k), bold_st)
+            c.line(pt(8.4, 14.3, k), pt(15.8, 6.2, k), bold_st)
+        }
+        .Minus => {
+            let bold_st = ui.canvas.StrokeStyle { width: sw * 1.15, ink, caps: ui.CAP_ROUND }
+            c.line(pt(5.0, 10.0, k), pt(15.0, 10.0, k), bold_st)
+        }
+        .Search => {
+            c.arc(pt(8.8, 8.8, k), 5.3 * k, 0.0, ui.motion.TAU, st)
+            c.line(pt(12.8, 12.8, k), pt(16.8, 16.8, k), st)
+        }
+        .ChevronsLeft => {
+            c.line(pt(9.6, 5.4, k), pt(5.0, 10.0, k), st)
+            c.line(pt(5.0, 10.0, k), pt(9.6, 14.6, k), st)
+            c.line(pt(14.8, 5.4, k), pt(10.2, 10.0, k), st)
+            c.line(pt(10.2, 10.0, k), pt(14.8, 14.6, k), st)
+        }
+        .ChevronsRight => {
+            c.line(pt(5.2, 5.4, k), pt(9.8, 10.0, k), st)
+            c.line(pt(9.8, 10.0, k), pt(5.2, 14.6, k), st)
+            c.line(pt(10.4, 5.4, k), pt(15.0, 10.0, k), st)
+            c.line(pt(15.0, 10.0, k), pt(10.4, 14.6, k), st)
+        }
+        .Grid => {
+            stroke_box(mut c, 3.2, 3.2, 8.6, 8.6, k, st)
+            stroke_box(mut c, 11.4, 3.2, 16.8, 8.6, k, st)
+            stroke_box(mut c, 3.2, 11.4, 8.6, 16.8, k, st)
+            stroke_box(mut c, 11.4, 11.4, 16.8, 16.8, k, st)
+        }
+        .Inbox => {
+            // Minimalist chat / conversation bubble
+            c.line(pt(4.8, 3.6, k), pt(15.2, 3.6, k), st)
+            c.quad_bezier(pt(15.2, 3.6, k), pt(17.0, 3.6, k), pt(17.0, 5.4, k), st)
+            c.line(pt(17.0, 5.4, k), pt(17.0, 12.6, k), st)
+            c.quad_bezier(pt(17.0, 12.6, k), pt(17.0, 14.4, k), pt(15.2, 14.4, k), st)
+            c.line(pt(15.2, 14.4, k), pt(8.2, 14.4, k), st)
+            c.line(pt(8.2, 14.4, k), pt(4.6, 17.2, k), st)
+            c.line(pt(4.6, 17.2, k), pt(4.6, 14.4, k), st)
+            c.quad_bezier(pt(4.6, 14.4, k), pt(3.0, 14.4, k), pt(3.0, 12.6, k), st)
+            c.line(pt(3.0, 12.6, k), pt(3.0, 5.4, k), st)
+            c.quad_bezier(pt(3.0, 5.4, k), pt(3.0, 3.6, k), pt(4.8, 3.6, k), st)
+            c.line(pt(6.4, 7.6, k), pt(13.6, 7.6, k), st)
+            c.line(pt(6.4, 10.8, k), pt(11.4, 10.8, k), st)
+        }
+        .Layers => {
+            // Top diamond + two stacked chevrons
+            c.line(pt(10.0, 2.8, k), pt(17.2, 6.8, k), st)
+            c.line(pt(17.2, 6.8, k), pt(10.0, 10.8, k), st)
+            c.line(pt(10.0, 10.8, k), pt(2.8, 6.8, k), st)
+            c.line(pt(2.8, 6.8, k), pt(10.0, 2.8, k), st)
+            c.line(pt(2.8, 10.4, k), pt(10.0, 14.2, k), st)
+            c.line(pt(10.0, 14.2, k), pt(17.2, 10.4, k), st)
+            c.line(pt(2.8, 13.8, k), pt(10.0, 17.4, k), st)
+            c.line(pt(10.0, 17.4, k), pt(17.2, 13.8, k), st)
+        }
+        .Bell => {
+            // Crisp outline bell + bottom clapper
+            c.arc(pt(10.0, 8.2, k), 4.6 * k, 3.1415927, 6.2831853, st)
+            c.line(pt(5.4, 8.2, k), pt(5.0, 12.2, k), st)
+            c.quad_bezier(pt(5.0, 12.2, k), pt(4.8, 13.8, k), pt(3.4, 14.4, k), st)
+            c.line(pt(14.6, 8.2, k), pt(15.0, 12.2, k), st)
+            c.quad_bezier(pt(15.0, 12.2, k), pt(15.2, 13.8, k), pt(16.6, 14.4, k), st)
+            c.line(pt(3.4, 14.4, k), pt(16.6, 14.4, k), st)
+            c.arc(pt(10.0, 15.2, k), 1.9 * k, 0.25, 2.89, st)
+        }
+        .StatusSuccess => {
+            // Exact Harmo toast.ts success SVG (20x20: circle r=8.4 + checkmark)
+            let hst = ui.canvas.StrokeStyle { width: 1.55 * k, ink, caps: ui.CAP_ROUND }
+            c.arc(pt(10.0, 10.0, k), 8.4 * k, 0.0, ui.motion.TAU, hst)
+            c.line(pt(6.5, 10.25, k), pt(8.75, 12.5, k), hst)
+            c.line(pt(8.75, 12.5, k), pt(13.5, 7.75, k), hst)
+        }
+        .StatusError => {
+            // Exact Harmo toast.ts error SVG (20x20: circle r=8.4 + X)
+            let hst = ui.canvas.StrokeStyle { width: 1.55 * k, ink, caps: ui.CAP_ROUND }
+            c.arc(pt(10.0, 10.0, k), 8.4 * k, 0.0, ui.motion.TAU, hst)
+            c.line(pt(7.0, 7.0, k), pt(13.0, 13.0, k), hst)
+            c.line(pt(13.0, 7.0, k), pt(7.0, 13.0, k), hst)
+        }
+        .StatusWarning => {
+            // Exact Harmo toast.ts warning SVG (rounded triangle + exclamation stem + dot)
+            let hst = ui.canvas.StrokeStyle { width: 1.55 * k, ink, caps: ui.CAP_ROUND }
+            c.quad_bezier(pt(8.7, 4.6, k), pt(10.0, 2.3, k), pt(11.3, 4.6, k), hst)
+            c.line(pt(11.3, 4.6, k), pt(17.1, 14.6, k), hst)
+            c.quad_bezier(pt(17.1, 14.6, k), pt(18.4, 17.0, k), pt(15.7, 17.2, k), hst)
+            c.line(pt(15.7, 17.2, k), pt(4.3, 17.2, k), hst)
+            c.quad_bezier(pt(4.3, 17.2, k), pt(1.6, 17.0, k), pt(2.9, 14.6, k), hst)
+            c.line(pt(2.9, 14.6, k), pt(8.7, 4.6, k), hst)
+            c.line(pt(10.0, 7.6, k), pt(10.0, 11.4, k), hst)
+            c.line(pt(10.0, 14.1, k), pt(10.0, 14.14, k), dot_st)
+        }
+        .StatusInfo => {
+            // Exact Harmo toast.ts info SVG (outline circle + top dot + vertical stem)
+            let hst = ui.canvas.StrokeStyle { width: 1.55 * k, ink, caps: ui.CAP_ROUND }
+            c.arc(pt(10.0, 10.0, k), 8.4 * k, 0.0, ui.motion.TAU, hst)
+            c.line(pt(10.0, 6.7, k), pt(10.0, 6.74, k), dot_st)
+            c.line(pt(10.0, 9.3, k), pt(10.0, 13.7, k), hst)
+        }
+    }
+}
+
+/// Renders a crisp GPU-antialiased Harmo vector `Icon` of `size x size` points in `ink`.
+pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, kind: Icon, size: f32, ink: ui.Color) {
+    let sz: f32 = if size > 0.0 { size } else { 20.0 }
+    v.canvas_static(key, ui.Size { w: sz, h: sz }) { mut c =>
+        paint_icon(mut c, kind, sz, ink)
+    }
+    v.decorative()
+}
+
+/// Renders a crisp GPU-antialiased Harmo vector `Icon` with explicit style (e.g. `inherit_hover`
+/// and `hover_opacity` for Paint-only hover feedback inside buttons).
+pub fn icon_styled<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    kind: Icon,
+    size: f32,
+    ink: ui.Color,
+    style: ui.StyleId,
+) {
+    let sz: f32 = if size > 0.0 { size } else { 20.0 }
+    v.canvas_static_styled(key, ui.Size { w: sz, h: sz }, style) { mut c =>
+        paint_icon(mut c, kind, sz, ink)
+    }
+    v.decorative()
+}

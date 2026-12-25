@@ -216,13 +216,13 @@ pub fn stat_tile<Msg>(mut v: ui.View<Msg>, key: str, spec: StatSpec, t: Tokens) 
 
 /// Configuration for `harmo.empty_state`.
 pub struct EmptyStateSpec {
-    pub icon: str = "○"
+    pub icon: Icon = .Search
     pub title: str
     pub description: str = ""
     pub action_label: str = ""
 }
 
-/// Harmo Empty State: centered icon medallion, title, description, and optional action button.
+/// Harmo Empty State: centered vector icon medallion, title, description, and optional action button.
 pub fn empty_state<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -249,8 +249,8 @@ pub fn empty_state<Msg>(
             v.row(
                 "medallion",
                 ui.Box {
-                    w: .Fixed { pt: 40.0 }
-                    h: .Fixed { pt: 40.0 }
+                    w: .Fixed { pt: 44.0 }
+                    h: .Fixed { pt: 44.0 }
                     align: .Center
                     justify: .Center
                     style: v.style(ui.Style {
@@ -262,15 +262,7 @@ pub fn empty_state<Msg>(
                 },
                 |mut v| {
                     v.decorative()
-                    v.text(
-                        "ic",
-                        spec.icon,
-                        v.style(ui.Style {
-                            font: ui.Font.aligned(FONT_BASE, ui.FACE_MEDIUM, .Center)
-                            text_trim: .Cap
-                            color: .Some(t.text_tertiary)
-                        }),
-                    )
+                    icon(mut v, "ic", spec.icon, 22.0, t.text_tertiary)
                 },
             )
             v.text(

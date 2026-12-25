@@ -1,0 +1,65 @@
+// Native desktop runner for Harmo Blood apps with automatic Wayland/macOS/Windows
+// pointer cursor synchronization (Pointer on controls, Text I-beam on inputs, Default on surfaces).
+namespace harmo
+
+priv fn sync_pointer_cursor<Msg>(mut sh: ui.Window, w: ui.Scene<Msg>) needs { ui.WindowHost } {
+    let hovered = w.hovered()
+    if hovered.is_none() {
+        let _ = sh.set_cursor(.Default)
+        return
+    }
+    for f in w.slab.v.fields {
+        if f.id == hovered {
+            let _ = sh.set_cursor(.Text)
+            return
+        }
+    }
+    if w.slab.v.decl.find(hovered) is .Some(node) {
+        for mk in w.slab.v.decl.marks {
+            if mk.node == node && mk.decorative {
+                let _ = sh.set_cursor(.Default)
+                return
+            }
+        }
+    }
+    let _ = sh.set_cursor(.Pointer)
+}
+
+/// Opens a native GPU desktop window (`w x h` logical points), runs the Harmo event loop with
+/// automatic native pointer/text cursor shapes, clipboard, IME, and live-resize handling, and
+/// returns `0` on clean exit (`2` if the native window could not open).
+@inline
+pub fn run<S, Msg: std.Clone + std.Storable>(
+    title: str,
+    w: f32,
+    h: f32,
+    move state: S,
+    draw: |S, mut ui.View<Msg>| -> () from { draw },
+    on: |mut S, move Msg, move ui.Cmds<Msg>| -> ui.Cmds<Msg> from { on },
+) -> u8 needs { ui.WindowHost } {
+    let sh = ui.Window.open(w, h, title, ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+    let scene = ui.Scene.new<Msg>(w, h)
+    let empty_ev = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }
+    let ev = std.buf.filled<ui.engine.HostEvent>(32u64, empty_ev)
+    let text = ui.OutlineText {}
+    let prev_active = false
+    loop {
+        let kind = scene.step_host_with(state, mut sh, draw)
+        sync_pointer_cursor(mut sh, scene)
+        let active = scene.wants_frame()
+        let disarm = prev_active && !active
+        if !(kind is .Idle) || sh.has_pending_submit() || disarm {
+            let _ = sh.present(mut scene, kind, active)
+            prev_active = active
+        }
+        if scene.quit { break }
+        let alive = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
+            sh.poll_inputs_with(16u64, mut into, mut scene, mut state, text, draw, on)
+        }
+        if !alive { break }
+    }
+    0u8
+}

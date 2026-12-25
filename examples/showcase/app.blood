@@ -31,6 +31,8 @@ pub enum Msg {
     SendTemplate
     PublishChanges
     ExportCsv
+    TriggerWarningToast
+    TriggerErrorToast
     OpenPauseDialog
     ClosePauseDialog
     ConfirmPauseQueue
@@ -50,6 +52,7 @@ priv enum ToastKind {
     QueuePaused
     QueueResumed
     RuleAdded
+    WebhookFailed
 }
 
 priv struct Ticket {
@@ -207,6 +210,7 @@ priv fn toast_copy(kind: ToastKind, custom_name: str) -> (harmo.StatusKind, str,
         .QueuePaused => (.Warning, "Queue paused", "Incoming tickets wait until you resume.")
         .QueueResumed => (.Success, "Queue resumed", "Agents are receiving new chats again.")
         .RuleAdded => (.Success, "Rule saved", "${custom_name} is now active.")
+        .WebhookFailed => (.Error, "Webhook delivery failed", "Billing endpoint returned HTTP 502 after 3 retries.")
     }
 }
 
@@ -431,7 +435,7 @@ priv fn draw_conversations(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                     mut v,
                     "empty",
                     harmo.EmptyStateSpec {
-                        icon: "/"
+                        icon: .Search
                         title: "No matching conversations"
                         description: "No tickets match \"${s.search}\" in this filter view. Clear your search to see the full queue."
                         action_label: "Clear search"
@@ -574,8 +578,10 @@ priv fn draw_alerts(mut v: ui.View<Msg>, t: harmo.Tokens) {
         },
         t,
         |mut v| {
-            harmo.button(mut v, "t-pub", "+ Success toast", harmo.ButtonSpec { variant: .Primary, size: .Small }, t, .PublishChanges)
-            harmo.button(mut v, "t-exp", "+ Info toast", harmo.ButtonSpec { variant: .Secondary, size: .Small }, t, .ExportCsv)
+            harmo.button(mut v, "t-pub", "+ Success", harmo.ButtonSpec { variant: .Primary, size: .Small }, t, .PublishChanges)
+            harmo.button(mut v, "t-exp", "+ Info", harmo.ButtonSpec { variant: .Secondary, size: .Small }, t, .ExportCsv)
+            harmo.button(mut v, "t-warn", "+ Warning", harmo.ButtonSpec { variant: .Secondary, size: .Small }, t, .TriggerWarningToast)
+            harmo.button(mut v, "t-err", "+ Error", harmo.ButtonSpec { variant: .Secondary, size: .Small, destructive: true }, t, .TriggerErrorToast)
         },
         |mut v| {
             harmo.card(mut v, "alerts-card", .Raised, t) { mut v =>
@@ -646,7 +652,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                         "nav-overview",
                         harmo.SidebarItemSpec {
                             label: "Overview"
-                            glyph: "◈"
+                            icon: .Grid
                             active: s.page is .Overview
                             collapsed: s.sidebar_collapsed
                         },
@@ -658,7 +664,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                         "nav-conv",
                         harmo.SidebarItemSpec {
                             label: "Conversations"
-                            glyph: "≡"
+                            icon: .Inbox
                             badge: "${s.open_tickets}"
                             active: s.page is .Conversations
                             collapsed: s.sidebar_collapsed
@@ -671,7 +677,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                         "nav-comp",
                         harmo.SidebarItemSpec {
                             label: "Components"
-                            glyph: "⊞"
+                            icon: .Layers
                             badge: "27"
                             active: s.page is .Components
                             collapsed: s.sidebar_collapsed
@@ -684,7 +690,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                         "nav-alerts",
                         harmo.SidebarItemSpec {
                             label: "Alerts"
-                            glyph: "!"
+                            icon: .Bell
                             badge: "2"
                             active: s.page is .Alerts
                             collapsed: s.sidebar_collapsed
@@ -772,15 +778,27 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
 
                         harmo.divider(mut v, "head-rule", t)
 
-                        match s.page {
-                            .Overview => draw_overview(s, mut v, t)
-                            .Conversations => draw_conversations(s, mut v, t)
-                            .Components => draw_components(s, mut v, t)
-                            .Alerts => draw_alerts(mut v, t)
-                        }
+                        v.scroll(
+                            "content",
+                            ui.Box {
+                                w: .Fill
+                                h: .Fill
+                                gap: harmo.SPACE_SM
+                                style: v.style(ui.Style {
+                                    pad: ui.Insets { left: 2.0, top: 2.0, right: 2.0, bottom: 10.0 }
+                                })
+                            },
+                            |mut v| {
+                                match s.page {
+                                    .Overview => draw_overview(s, mut v, t)
+                                    .Conversations => draw_conversations(s, mut v, t)
+                                    .Components => draw_components(s, mut v, t)
+                                    .Alerts => draw_alerts(mut v, t)
+                                }
+                            },
+                        )
 
                         // Pinned native desktop status bar
-                        v.spacer("bottom-push", .Fixed { pt: 0.0 }, .Fill)
                         harmo.divider(mut v, "foot-rule", t)
                         v.row("status-bar", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Center }, |mut v| {
                             v.text(
@@ -940,6 +958,8 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         }
         .PublishChanges => push_toast(mut s, mut cmds, .Published)
         .ExportCsv => push_toast(mut s, mut cmds, .Exported)
+        .TriggerWarningToast => push_toast(mut s, mut cmds, .QueuePaused)
+        .TriggerErrorToast => push_toast(mut s, mut cmds, .WebhookFailed)
         .OpenPauseDialog => s.pause_dialog_open = true
         .ClosePauseDialog => s.pause_dialog_open = false
         .ConfirmPauseQueue => {
