@@ -4,13 +4,15 @@
 namespace harmo
 
 /// Configuration options for `harmo.run_with`.
-@derive(Copy)
 pub struct RunOptions {
     pub mode: Mode = .Blood
     pub min_w: f32 = 480.0
     pub min_h: f32 = 360.0
     pub capacity: u64 = 256u64
     pub wait_ms: u64 = 16u64
+    /// Optional font family or path registered into `ui.FACE_USER` for airy reading text
+    /// (e.g. `"Noto Sans"` on Linux for ~1.36x line height; falls back gracefully if absent).
+    pub reading_font: str = ""
 }
 
 priv fn sync_pointer_cursor<Msg>(
@@ -68,6 +70,9 @@ pub fn run_with<S, Msg: std.Clone + std.Storable>(
     )
     if !sh.is_open() { return 2u8 }
     defer sh.close()
+    if options.reading_font != "" {
+        let _ = sh.font(ui.FACE_USER, options.reading_font, 0u8)
+    }
     let cap: u64 = if options.capacity < 64u64 { 64u64 } else { options.capacity }
     let wait_ms: u64 = if options.wait_ms == 0u64 { 16u64 } else { options.wait_ms }
     let scene = ui.Scene.open<Msg>(cap, w, h)

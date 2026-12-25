@@ -263,6 +263,7 @@ pub struct SidebarSpec {
     pub collapsed: bool = false
     pub expanded_width: f32 = 240.0
     pub collapsed_width: f32 = 60.0
+    pub show_divider: bool = false
 }
 
 /// Collapsible desktop Harmo Sidebar rail (`sidebar.scss`: 240 pt expanded, 60 pt collapsed,
@@ -290,7 +291,7 @@ pub fn sidebar<Msg>(
             ui.Box {
                 w: .Fill
                 h: .Fill
-                gap: SPACE_XS
+                gap: 2.0
                 style: v.style(ui.Style {
                     bg: .Some(t.bg)
                     pad: rail_pad
@@ -360,7 +361,7 @@ pub fn sidebar<Msg>(
                         )
                     },
                 )
-                divider(mut v, "d-head", t)
+                if spec.show_divider { divider(mut v, "d-head", t) }
                 body(mut v)
             },
         )
@@ -409,13 +410,14 @@ pub struct SidebarItemSpec {
     pub label: str
     pub icon: Icon = .Grid
     pub badge: str = ""
+    pub badge_tone: BadgeTone = .Accent
     pub active: bool = false
     pub collapsed: bool = false
 }
 
 /// Interactive navigation row inside `harmo.sidebar` (`sidebar.scss`: 36 pt height, 20 pt icon,
-/// active `primary` ink with `primary_tint` hover, solid accent pill badge when expanded, and
-/// crisp 10 pt badge dot indicator when collapsed).
+/// calm `text_secondary` inactive ink, active `primary` ink with `primary_tint` hover,
+/// configurable badge tone when expanded, and crisp 10 pt badge dot indicator when collapsed).
 pub fn sidebar_item<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -424,7 +426,7 @@ pub fn sidebar_item<Msg>(
     move msg: Msg,
 ) {
     let row_id = v.scope_id().child(key)
-    let ink = if spec.active { t.primary } else { t.text }
+    let ink = if spec.active { t.primary } else { t.text_secondary }
     let hover_bg = if spec.active { t.primary_tint } else { t.bg_hover }
     let has_badge = spec.badge != ""
 
@@ -487,7 +489,7 @@ pub fn sidebar_item<Msg>(
                 )
                 v.space()
                 if has_badge {
-                    badge(mut v, "b", spec.badge, .Accent, t)
+                    badge(mut v, "b", spec.badge, spec.badge_tone, t)
                 }
             }
         },

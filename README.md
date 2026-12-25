@@ -94,9 +94,9 @@ pub fn main() -> u8 {
 
 | Demo | Command | Highlights |
 | --- | --- | --- |
-| **Linear** (Issue Tracker) | `./scripts/run-native.sh linear` | Blood Edition default · Clickable issue table, slide-over create/edit Drawer with sub-tasks, Inbox triage to Inbox Zero, live Cycle 14 metrics (`Meter` + `MeterBar`), Settings & confirmation Dialogs |
-| **Mail** (Superhuman-style) | `./scripts/run-native.sh mail` | Light mode default · Split Inbox (`Primary`/`Updates`/`Newsletters` Tabs), master-detail reader, inline quick reply, Compose Drawer with email validation, Archive/Snooze to Inbox Zero |
-| **Relay** (API & Devtools) | `./scripts/run-native.sh api` | Dark mode default · Collections sidebar, Request Workbench (`GET`/`POST`/`PUT`/`DEL`, Headers/Params/Body/Auth), live `401 Unauthorized` auth toggle + one-click fix, Response Inspector, Environments Drawer & History |
+| **Linear** (Issue Tracker) | `./scripts/run-native.sh linear` | Blood Edition default · 220pt calm sidebar, single 44pt view header, full-bleed grouped status list (`In Progress`/`In Review`/`Todo`/collapsible `Done`) with SDF status rings & 3-bar priority glyphs, inline full-pane Issue Detail with instant click-to-expand property rail, New Issue Drawer, clickable Inbox & clean 72pt Cycle header |
+| **Mail** (Superhuman-style) | `./scripts/run-native.sh mail` | Light mode default · Full-bleed 3-pane layout: 56pt icon rail, 336pt Split Inbox (`Primary`/`Updates`/`Newsletters`) with uniform 80pt `text_fit` rows, airy centered 640pt reader (`ui.FACE_USER` reading font), click-to-expand multi-line Quick Reply & in-pane Compose |
+| **Relay** (API & Devtools) | `./scripts/run-native.sh api` | Dark mode default · Full-width 52pt unified URL bar (`[ Method \| URL \| Send ]`), 248pt colored method tree (`Requests`/`History`), equal split Request\|Response panes with live query-param URL builder, real `401 Unauthorized` auth toggle, 32pt inline status/latency/byte strip, line-numbered syntax-colored JSON, Environments Drawer & 28pt devtools footer |
 
 ```sh
 ./scripts/check.sh                # blood check + blood lint (0 findings) + strict layout-lint tests
@@ -112,11 +112,11 @@ pub fn main() -> u8 {
 - **Display backend note:** Blood `0.0.22` runs natively on Wayland (full pointer cursor shapes and IME) with X11 fallback (where `harmo.run_with` automatically backs off cursor FFI calls). On macOS (Metal) and Windows (D3D12), no extra runtime libraries are required.
 
 **Shared keyboard shortcuts (`Ctrl` on Linux/Windows, `Cmd` on macOS):**
-- `Ctrl/Cmd + 1..5` — switch views / mailboxes
-- `Ctrl/Cmd + [` — collapse / expand the desktop Sidebar
-- `Ctrl/Cmd + T` — cycle `Light` → `Dark` → `Blood` mode
-- `Ctrl/Cmd + N` — new issue (Linear) / compose message (Mail); `Ctrl/Cmd + Enter` — send request (Relay); `Ctrl/Cmd + E` — archive (Mail) / environments (Relay)
-- `Escape` — close open Drawer or Dialog
+- `Ctrl/Cmd + T` — cycle `Light` → `Dark` → `Blood` mode; `Ctrl/Cmd + Shift + T` — cycle accent (also configurable in each app's **Settings → Appearance**)
+- `Ctrl/Cmd + 1..5` — switch views / mailboxes; `Ctrl/Cmd + ,` — Settings
+- `Ctrl/Cmd + [` — collapse / expand sidebar (Linear); `Ctrl/Cmd + K` — search (Linear, Mail)
+- `Ctrl/Cmd + N` — new issue (Linear) / compose (Mail); `Ctrl/Cmd + Enter` — send request (Relay) / send quick reply (Mail); `Ctrl/Cmd + E` — archive (Mail) / environments (Relay)
+- `Escape` — close open Drawer, Dialog, quick reply, or Issue Detail
 
 ## Components & modules
 
@@ -124,13 +124,13 @@ pub fn main() -> u8 {
 | --- | --- |
 | `tokens.blood` | `Mode` (`Light`, `Dark`, `Blood`), `Accent` (8 WCAG AA OKLCH accents), `Tokens.resolve`, `Tokens.blood`, `accent_avatar_colors`, golden-ratio spacing, typography & opacity constants |
 | `motion.blood` | Harmo-exact motion tokens (`MOTION_FASTER` 100ms, `MOTION_FAST` 150ms, `MOTION_NORMAL` 200/150ms, `MOTION_SWITCH` 200ms, `MOTION_TABS` 200ms, `MOTION_SIDEBAR` 200ms, `MOTION_DIALOG` 200/150ms, `MOTION_DRAWER` 300/150ms, `MOTION_TOAST` 400ms, `MOTION_TOAST_MORPH` 500ms) |
-| `icons.blood` | `Icon` GPU vector SDF stroke set (`Close`, `Check`, `Minus`, `Search`, `ChevronsLeft/Right`, `Grid`, `Inbox`, `Layers`, `Bell`, `StatusSuccess/Error/Warning/Info`), `icon`, `icon_styled` |
-| `runner.blood` | `RunOptions`, `harmo.run_with` (live Light/Dark focus-ring & chrome sync, min size, cursor sync + X11 backoff), `harmo.run` |
+| `icons.blood` | 24 crisp 20×20 GPU vector SDF stroke icons (`Close`, `Check`, `Minus`, `Plus`, `Search`, `ChevronsLeft/Right`, `Grid`, `Inbox`, `Layers`, `Bell`, `Star`, `StarFilled`, `Archive`, `Clock`, `Send`, `Trash`, `Settings`, `Terminal`, `Compose`, `StatusSuccess/Error/Warning/Info`), `icon`, `icon_styled` |
+| `runner.blood` | `RunOptions` (incl. optional `reading_font`), `harmo.run_with` (live Light/Dark focus-ring & chrome sync, min size, cursor sync + X11 backoff), `harmo.run` |
 | `actions.blood` | `button` (`Primary`/`Secondary`/`Tertiary`, `Default`/`Small`/`XSmall`, `destructive`, `disabled`, `fill`, `filled_hover`), `icon_button` (`bare`, `disabled`), `close_button` |
-| `inputs.blood` | `field`, `text_input`, `search_input`, `checkbox` (`Unchecked`/`Checked`/`Indeterminate`), `radio_row`, `radio_group`, `switch`, `setting_switch` |
+| `inputs.blood` | `field`, `text_input`, `text_area` (multi-line), `search_input`, `checkbox` (`Unchecked`/`Checked`/`Indeterminate`), `radio_row`, `radio_group`, `switch`, `setting_switch` |
 | `navigation.blood` | `tabs`, `segmented` (1:1 Harmo bordered options), `segmented_sliding` (120fps sliding pill), `sidebar`, `sidebar_section_label`, `sidebar_item` |
 | `surfaces.blood` | `card` (`Tinted`/`Raised`), `section`, `divider`, `stat_group`, `stat_tile`, `empty_state`, `empty_state_with_action` |
-| `display.blood` | `status`, `status_color`, `tag`, `badge`, `kbd`, `avatar`, `table_header`, `table_row` |
+| `display.blood` | `status`, `status_color`, `tag`, `badge`, `kbd`, `avatar`, `table_header`, `table_row`, `table_cell`, `text_fit` |
 | `feedback.blood` | `meter` (1:1 Harmo discrete segmented meter), `meter_bar` (120fps continuous spring bar), `banner`, `banner_with_action`, `toaster` (Sonner-style stacked deck with hover fan-out & auto-dismiss pause) |
 | `overlays.blood` | `DialogSpec`, `dialog` (200ms enter / 150ms exit), `DrawerSpec`, `drawer`, `drawer_with_footer` (300ms right-edge slide-in / 150ms slide-out, scrollable body) |
 | `controls.blood` | `accent_swatches`, `mode_picker` |

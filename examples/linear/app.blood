@@ -1,9 +1,13 @@
-// Harmo Linear — Native GPU Issue Tracker Demo built strictly over `harmo`.
-// Demonstrates a cohesive Linear-class desktop workflow in ~1.6 MB native binary:
-//   - Collapsible Sidebar (`^[`), Inbox with live unread badge, My Issues, Active Cycle, Settings
-//   - Clickable Issues Data Table + live Right Drawer editor (create, edit, sub-tasks, status, priority)
-//   - Real Inbox triage down to Inbox Zero (`EmptyState`) + Archive/Reset confirmation `Dialog`
-//   - Active Cycle `StatGroup`, discrete `Meter`, 120fps `MeterBar`, and Sonner stacked `Toaster`
+// Harmo Linear — Native GPU Issue Tracker built strictly over `harmo`.
+// Distinct Linear desktop architecture separated cleanly by 1pt hairlines:
+//   - 220pt calm labelled sidebar (Inbox, Issues, Cycle 14, bottom Settings)
+//   - Single 44pt view header (title, All|Mine scope, toggleable search, + New)
+//   - Full-bleed grouped status list (In Progress, In Review, Todo, collapsible Done)
+//     with custom analytic SDF status rings & neutral 3-bar priority glyphs (Urgent = danger)
+//   - Full-pane inline Issue Detail view (640pt description + per-issue sub-tasks | 240pt live
+//     click-to-expand property rail — instant updates, no modal Save button)
+//   - Drawer reserved strictly for New Issue creation; clickable Inbox jumping straight to issues;
+//     clean 72pt Cycle header over grouped issues; centered Settings with Appearance tab
 namespace harmo.linear
 
 /// Primary workspace view selected in the sidebar.
@@ -12,11 +16,18 @@ pub enum Page { Issues, Inbox, Cycle, Settings }
 
 /// Workflow status of a tracked issue.
 @derive(Copy, Eq, Show)
-pub enum IssueStatus { Todo, InProgress, InReview, Done }
+pub enum IssueStatus { InProgress, InReview, Todo, Done }
 
 /// Priority tier of a tracked issue.
 @derive(Copy, Eq, Show)
 pub enum Priority { Low, Medium, High, Urgent }
+
+/// One issue-specific sub-task.
+@derive(Eq)
+pub struct Subtask {
+    pub title: str
+    pub state: harmo.CheckState
+}
 
 /// One tracked issue in the workspace.
 @derive(Eq)
@@ -31,23 +42,28 @@ pub struct Issue {
     pub assignee_initials: str
     pub assignee_name: str
     pub assignee_accent: harmo.Accent
-    pub subtasks: [harmo.CheckState; 3]
+    pub subtasks: Vec<Subtask>
 }
 
 /// One notification entry in the Inbox triage queue.
 @derive(Eq)
 pub struct InboxItem {
     pub id: u64
+    pub issue_id: u64
     pub issue_key: str
     pub actor_initials: str
     pub actor_accent: harmo.Accent
-    pub summary: str
-    pub tag: str
+    pub headline: str
+    pub detail: str
     pub time: str
     pub unread: bool
 }
 
-/// Pending confirmation modal kind.
+/// Which right-rail property is expanded inline on the Issue Detail view.
+@derive(Copy, Eq)
+pub enum PropPicker { None, Status, Priority }
+
+/// Pending destructive confirmation modal.
 @derive(Copy, Eq)
 pub enum ConfirmKind { None, DeleteIssue(u64), ArchiveDone, ResetWorkspace }
 
@@ -57,48 +73,61 @@ pub enum Msg {
     Noop
     SetMode(harmo.Mode)
     CycleMode
+    CycleAccent
     SetAccent(harmo.Accent)
     SetPage(Page)
     ToggleSidebar
+    SetScope(u64)
+    ToggleSearch
     SetSearch(str)
-    ClearFilters
-    SetStatusFilter(u64)
-    SetSettingsTab(u64)
-    SetWorkspaceName(str)
-    SetTeamKey(str)
-    TogglePref(u64)
+    ClearSearch
+    ToggleGroup(u64)
+    OpenIssue(u64)
+    CloseIssue
+    TogglePropPicker(PropPicker)
+    SetIssueStatus(IssueStatus)
+    SetIssuePriority(Priority)
+    ToggleIssueSubtask(u64)
     OpenCreateDrawer
-    OpenEditDrawer(u64)
     CloseDrawer
     SetDraftTitle(str)
     SetDraftDesc(str)
     SetDraftStatus(u64)
     SetDraftPriority(u64)
-    ToggleDraftSubtask(u64)
-    SaveDraft
-    RequestDeleteDraft
+    CreateIssue
+    RequestDeleteOpenIssue
     RequestArchiveDone
     RequestResetWorkspace
     CloseDialog
     ConfirmDialog
+    OpenInboxItem(u64)
     MarkInboxDone(u64)
     SnoozeInbox(u64)
-    MarkAllInboxRead
     RestoreInbox
+    SetSettingsTab(u64)
+    SetWorkspaceName(str)
+    SetTeamKey(str)
+    TogglePref(u64)
     SetToastHovered(bool)
     AutoDismissToast(u64)
     DismissToast(u64)
 }
 
-/// Complete state for the Linear-style issue tracker.
+/// Complete state for Harmo Linear.
 pub struct Model {
     pub mode: harmo.Mode = .Blood
     pub accent: harmo.Accent = .Red
     pub user_picked_accent: bool = false
     pub page: Page = .Issues
     pub sidebar_collapsed: bool = false
+    pub scope: u64 = 0u64
+    pub search_open: bool = false
     pub search: str = ""
-    pub status_filter: u64 = 0u64
+    /// Collapsed state per status group: `[InProgress, InReview, Todo, Done]`. Done starts collapsed.
+    pub group_collapsed: [bool; 4] = [false, false, false, true]
+    pub open_issue_id: Option<u64> = .None
+    pub open_prop: PropPicker = .None
+    pub selected_inbox_id: u64 = 1u64
     pub settings_tab: u64 = 0u64
     pub workspace_name: str = "Harmo Engineering"
     pub team_key: str = "HRM"
@@ -107,12 +136,10 @@ pub struct Model {
     pub next_issue_num: u64 = 107u64
     pub inbox: Vec<InboxItem> = []
     pub drawer_open: bool = false
-    pub editing_id: u64 = 0u64
     pub draft_title: str = ""
     pub draft_desc: str = ""
     pub draft_status: IssueStatus = .Todo
     pub draft_priority: Priority = .High
-    pub draft_subtasks: [harmo.CheckState; 3] = [.Unchecked, .Unchecked, .Unchecked]
     pub draft_error: str = ""
     pub confirm: ConfirmKind = .None
     pub toasts: Vec<harmo.ToastEntry> = []
@@ -120,35 +147,22 @@ pub struct Model {
     pub toast_seq: u64 = 0u64
 }
 
-priv const FILTER_LABELS: [str; 4] = ["All", "In Progress", "Todo", "Done"]
-priv const STATUS_RADIOS: [str; 4] = ["Todo", "In Progress", "In Review", "Done"]
+priv const SCOPE_LABELS: [str; 2] = ["All", "Mine"]
 priv const PRIORITY_LABELS: [str; 4] = ["Low", "Medium", "High", "Urgent"]
-priv const SETTINGS_TABS: [str; 3] = ["General", "Workflow", "Shortcuts"]
-priv const SETTINGS_TAB_W: [f32; 3] = [76.0, 82.0, 86.0]
-priv const SUBTASK_LABELS: [str; 3] = [
-    "Reproduce in headless layout linter",
-    "Add regression unit test coverage",
-    "Verify Light, Dark, and Blood tokens",
-]
+priv const CREATE_STATUS_LABELS: [str; 3] = ["Todo", "In Progress", "In Review"]
+priv const SETTINGS_TABS: [str; 3] = ["General", "Appearance", "Workflow"]
+priv const SETTINGS_TAB_W: [f32; 3] = [74.0, 96.0, 82.0]
 priv const PREF_TITLES: [str; 4] = [
     "Auto-assign opened pull requests",
     "Move linked issue to Done on merge",
     "Desktop toast notifications",
-    "Show story-point cycle estimates",
+    "Show cycle point estimates",
 ]
 priv const PREF_DESCS: [str; 4] = [
     "Assign the PR author when a branch references a team issue key.",
     "Automatically close tracked issues once CI passes on main.",
     "Show Sonner-style stacked GPU toasts for workspace updates.",
     "Display complexity weight alongside cycle completion metrics.",
-]
-priv const ISSUE_HEADERS: [str; 5] = ["ID", "Issue", "Status", "Priority", "Assignee"]
-priv const ISSUE_COLS: [ui.GridTrack; 5] = [
-    .Fixed { pt: 86.0 },
-    .Fr { n: 2.5 },
-    .Fixed { pt: 118.0 },
-    .Fixed { pt: 92.0 },
-    .Fixed { pt: 118.0 },
 ]
 
 priv fn seed_issues() -> Vec<Issue> {
@@ -157,79 +171,98 @@ priv fn seed_issues() -> Vec<Issue> {
             id: 1u64
             key: "HRM-101"
             title: "Sync Wayland fractional scale on monitor switch"
-            description: "Rebuild swapchain extent cleanly when dragging between 1x and 2x displays."
+            description: "Rebuild the swapchain extent and invalidate glyph caches cleanly when dragging a window between 1x and 2x Wayland outputs."
             status: .InProgress
             priority: .Urgent
             label: "Renderer"
             assignee_initials: "IH"
             assignee_name: "Imran H."
             assignee_accent: .Red
-            subtasks: [.Checked, .Checked, .Unchecked]
-        },
-        Issue {
-            id: 2u64
-            key: "HRM-102"
-            title: "Add 400ms slide-up spring on first toast mount"
-            description: "Attach fade_enter and enter_dy directly under the persistent toaster deck."
-            status: .Done
-            priority: .High
-            label: "Motion"
-            assignee_initials: "SR"
-            assignee_name: "Sam Rivera"
-            assignee_accent: .Purple
-            subtasks: [.Checked, .Checked, .Checked]
-        },
-        Issue {
-            id: 3u64
-            key: "HRM-103"
-            title: "Audit Blood edition WCAG AA contrast pairs"
-            description: "Ensure every surface, border, and danger fill passes AA across all accents."
-            status: .InReview
-            priority: .High
-            label: "Tokens"
-            assignee_initials: "AK"
-            assignee_name: "Amina K."
-            assignee_accent: .Teal
-            subtasks: [.Checked, .Checked, .Indeterminate]
-        },
-        Issue {
-            id: 4u64
-            key: "HRM-104"
-            title: "Keyboard navigation for segmented control groups"
-            description: "Allow left/right arrow traversal while preserving focus-visible outlines."
-            status: .Todo
-            priority: .Medium
-            label: "A11y"
-            assignee_initials: "DL"
-            assignee_name: "Devon Lin"
-            assignee_accent: .Blue
-            subtasks: [.Unchecked, .Unchecked, .Unchecked]
-        },
-        Issue {
-            id: 5u64
-            key: "HRM-105"
-            title: "Expose narrow-viewport drawer width clamping"
-            description: "Keep right-edge drawers responsive down to 360 pt without horizontal overflow."
-            status: .Done
-            priority: .Medium
-            label: "Layout"
-            assignee_initials: "MP"
-            assignee_name: "Maya Patel"
-            assignee_accent: .Green
-            subtasks: [.Checked, .Checked, .Checked]
+            subtasks: [
+                Subtask { title: "Hook wl_surface preferred_buffer_scale listener", state: .Checked },
+                Subtask { title: "Re-encode SDF stroke atlas at updated DPR", state: .Checked },
+                Subtask { title: "Verify zero flicker during live monitor drag", state: .Unchecked },
+            ]
         },
         Issue {
             id: 6u64
             key: "HRM-106"
             title: "Cache HarfBuzz glyph shaping for static table headers"
-            description: "Eliminate repeated font measurement probes on steady scroll frames."
+            description: "Avoid repeated host measurement probes on steady scroll frames when header strings and font revision are unchanged."
             status: .InProgress
             priority: .Low
             label: "Perf"
             assignee_initials: "IH"
             assignee_name: "Imran H."
             assignee_accent: .Red
-            subtasks: [.Checked, .Unchecked, .Unchecked]
+            subtasks: [
+                Subtask { title: "Benchmark steady-frame CPU time on 100-row table", state: .Checked },
+                Subtask { title: "Hoist header StyleId out of column loop", state: .Unchecked },
+            ]
+        },
+        Issue {
+            id: 3u64
+            key: "HRM-103"
+            title: "Audit Blood edition WCAG AA contrast pairs"
+            description: "Verify every text, muted caption, control border, and destructive fill meets AA contrast on official Blood ui.tokens surfaces."
+            status: .InReview
+            priority: .High
+            label: "Tokens"
+            assignee_initials: "AK"
+            assignee_name: "Amina K."
+            assignee_accent: .Teal
+            subtasks: [
+                Subtask { title: "Check text_tertiary on Base and Raised tones", state: .Checked },
+                Subtask { title: "Add automated meets_aa assertions in components_tests", state: .Checked },
+            ]
+        },
+        Issue {
+            id: 4u64
+            key: "HRM-104"
+            title: "Keyboard navigation for segmented control groups"
+            description: "Allow arrow-key traversal across segmented options while preserving Harmo focus-visible outlines."
+            status: .Todo
+            priority: .Medium
+            label: "A11y"
+            assignee_initials: "DL"
+            assignee_name: "Devon Lin"
+            assignee_accent: .Blue
+            subtasks: [
+                Subtask { title: "Attach left/right key handlers inside segmented", state: .Unchecked },
+                Subtask { title: "Verify focus ring follows active option", state: .Unchecked },
+            ]
+        },
+        Issue {
+            id: 2u64
+            key: "HRM-102"
+            title: "Add 400ms slide-up spring on first toast mount"
+            description: "Attach fade_enter and enter_dy directly onto col_ix under the persistent toaster deck so toast 1 glides up cleanly."
+            status: .Done
+            priority: .High
+            label: "Motion"
+            assignee_initials: "SR"
+            assignee_name: "Sam Rivera"
+            assignee_accent: .Purple
+            subtasks: [
+                Subtask { title: "Move fade_enter/enter_dy onto direct child of deck", state: .Checked },
+                Subtask { title: "Add deterministic 110ms/700ms enter animation test", state: .Checked },
+            ]
+        },
+        Issue {
+            id: 5u64
+            key: "HRM-105"
+            title: "Expose narrow-viewport drawer width clamping"
+            description: "Clamp right-edge drawer width cleanly via v.vp().w without disabling synchronous live resize."
+            status: .Done
+            priority: .Medium
+            label: "Layout"
+            assignee_initials: "MP"
+            assignee_name: "Maya Patel"
+            assignee_accent: .Green
+            subtasks: [
+                Subtask { title: "Replace v.width() with v.vp().w inside drawer", state: .Checked },
+                Subtask { title: "Verify strict layout lint at 380x640 viewport", state: .Checked },
+            ]
         },
     ]
 }
@@ -238,48 +271,52 @@ priv fn seed_inbox() -> Vec<InboxItem> {
     [
         InboxItem {
             id: 1u64
+            issue_id: 1u64
             issue_key: "HRM-101"
             actor_initials: "SR"
             actor_accent: .Purple
-            summary: "Sam Rivera mentioned you: Vulkan swapchain resize fix is ready for review."
-            tag: "Mention"
+            headline: "Sam Rivera mentioned you on HRM-101"
+            detail: "Vulkan swapchain fractional-scale patch is ready for final review."
             time: "4m"
             unread: true
         },
         InboxItem {
             id: 2u64
+            issue_id: 3u64
             issue_key: "HRM-103"
             actor_initials: "AK"
             actor_accent: .Teal
-            summary: "Amina K. moved HRM-103 to In Review after running strict contrast tests."
-            tag: "Review"
+            headline: "Amina K. moved HRM-103 to In Review"
+            detail: "All 19 Blood palette contrast assertions are now passing."
             time: "22m"
             unread: true
         },
         InboxItem {
             id: 3u64
+            issue_id: 2u64
             issue_key: "HRM-102"
             actor_initials: "DL"
             actor_accent: .Blue
-            summary: "Devon Lin approved PR #48 and linked commit a612bed to Cycle 14."
-            tag: "Merged"
+            headline: "Devon Lin approved PR #48"
+            detail: "Linked commit a612bed to Cycle 14 and marked HRM-102 Done."
             time: "1h"
             unread: true
         },
         InboxItem {
             id: 4u64
+            issue_id: 4u64
             issue_key: "HRM-104"
             actor_initials: "MP"
             actor_accent: .Green
-            summary: "Maya Patel assigned HRM-104 to Cycle 14 backlog."
-            tag: "Assigned"
+            headline: "Maya Patel assigned HRM-104"
+            detail: "Added keyboard navigation for segmented controls to Cycle 14."
             time: "3h"
             unread: false
         },
     ]
 }
 
-/// Constructs the initial seeded Linear workspace state.
+/// Constructs the seeded Linear workspace state.
 pub fn Model.seed() -> Model {
     Model {
         issues: seed_issues()
@@ -287,43 +324,34 @@ pub fn Model.seed() -> Model {
     }
 }
 
-priv fn status_label(st: IssueStatus) -> str {
+priv fn status_name(st: IssueStatus) -> str {
     match st {
-        .Todo => "Todo"
         .InProgress => "In Progress"
         .InReview => "In Review"
+        .Todo => "Todo"
         .Done => "Done"
     }
 }
 
-priv fn status_kind(st: IssueStatus) -> harmo.StatusKind {
+priv fn status_group_idx(st: IssueStatus) -> u64 {
     match st {
-        .Todo => .Neutral
-        .InProgress => .Info
-        .InReview => .Warning
-        .Done => .Success
-    }
-}
-
-priv fn status_to_idx(st: IssueStatus) -> u64 {
-    match st {
-        .Todo => 0u64
-        .InProgress => 1u64
-        .InReview => 2u64
+        .InProgress => 0u64
+        .InReview => 1u64
+        .Todo => 2u64
         .Done => 3u64
     }
 }
 
-priv fn status_from_idx(idx: u64) -> IssueStatus {
+priv fn status_by_group(idx: u64) -> IssueStatus {
     match idx {
-        1u64 => .InProgress
-        2u64 => .InReview
-        3u64 => .Done
-        _ => .Todo
+        0u64 => .InProgress
+        1u64 => .InReview
+        2u64 => .Todo
+        _ => .Done
     }
 }
 
-priv fn priority_label(p: Priority) -> str {
+priv fn priority_name(p: Priority) -> str {
     match p {
         .Low => "Low"
         .Medium => "Medium"
@@ -332,16 +360,7 @@ priv fn priority_label(p: Priority) -> str {
     }
 }
 
-priv fn priority_tone(p: Priority) -> harmo.BadgeTone {
-    match p {
-        .Low => .Neutral
-        .Medium => .Accent
-        .High => .Warning
-        .Urgent => .Danger
-    }
-}
-
-priv fn priority_to_idx(p: Priority) -> u64 {
+priv fn priority_idx(p: Priority) -> u64 {
     match p {
         .Low => 0u64
         .Medium => 1u64
@@ -359,10 +378,68 @@ priv fn priority_from_idx(idx: u64) -> Priority {
     }
 }
 
-priv fn matches_issue(it: Issue, lower_q: str, filter: u64) -> bool {
-    if filter == 1u64 && !(it.status is .InProgress | .InReview) { return false }
-    if filter == 2u64 && !(it.status is .Todo) { return false }
-    if filter == 3u64 && !(it.status is .Done) { return false }
+priv fn next_accent(a: harmo.Accent) -> harmo.Accent {
+    for i in 0..harmo.ALL_ACCENTS.len() {
+        if harmo.ALL_ACCENTS[i] == a {
+            return harmo.ALL_ACCENTS[(i + 1u64) % harmo.ALL_ACCENTS.len()]
+        }
+    }
+    .Purple
+}
+
+/// Linear-style 16pt analytic SDF status ring (app-specific, not in `pkg/harmo`).
+priv fn status_glyph<Msg>(mut v: ui.View<Msg>, key: str, st: IssueStatus, t: harmo.Tokens) {
+    let ink = match st {
+        .InProgress => t.warning
+        .InReview => t.status_info
+        .Todo => t.text_tertiary
+        .Done => t.success
+    }
+    v.canvas_static(key, ui.Size { w: 16.0, h: 16.0 }) { mut c =>
+        let ring = ui.canvas.StrokeStyle { width: 1.4, ink, caps: ui.CAP_ROUND }
+        let fill = ui.canvas.StrokeStyle { width: 2.8, ink, caps: ui.CAP_ROUND }
+        let ctr = ui.canvas.Pt.new(8.0, 8.0)
+        c.arc(ctr, 5.8, 0.0, ui.motion.TAU, ring)
+        match st {
+            .Todo => {}
+            .InProgress => {
+                c.arc(ctr, 2.7, 0.0, 3.1415927, fill)
+            }
+            .InReview => {
+                c.arc(ctr, 2.7, 0.0, 4.712389, fill)
+            }
+            .Done => {
+                c.line(ui.canvas.Pt.new(5.4, 8.2), ui.canvas.Pt.new(7.2, 10.0), ring)
+                c.line(ui.canvas.Pt.new(7.2, 10.0), ui.canvas.Pt.new(10.8, 6.2), ring)
+            }
+        }
+    }
+    v.decorative()
+}
+
+/// Linear-style 16pt 3-bar priority signal glyph: neutral bars for Low/Med/High, `t.danger` ONLY for Urgent.
+priv fn priority_glyph<Msg>(mut v: ui.View<Msg>, key: str, p: Priority, t: harmo.Tokens) {
+    let active_ink = if p is .Urgent { t.danger } else { t.text_secondary }
+    let dim_ink = t.border_control.with_alpha(0.35)
+    let level: u64 = match p {
+        .Low => 1u64
+        .Medium => 2u64
+        .High => 3u64
+        .Urgent => 3u64
+    }
+    v.canvas_static(key, ui.Size { w: 16.0, h: 16.0 }) { mut c =>
+        let s1 = ui.canvas.StrokeStyle { width: 2.2, ink: active_ink, caps: ui.CAP_ROUND }
+        let s2 = ui.canvas.StrokeStyle { width: 2.2, ink: if level >= 2u64 { active_ink } else { dim_ink }, caps: ui.CAP_ROUND }
+        let s3 = ui.canvas.StrokeStyle { width: 2.2, ink: if level >= 3u64 { active_ink } else { dim_ink }, caps: ui.CAP_ROUND }
+        c.line(ui.canvas.Pt.new(3.5, 13.0), ui.canvas.Pt.new(3.5, 10.2), s1)
+        c.line(ui.canvas.Pt.new(8.0, 13.0), ui.canvas.Pt.new(8.0, 7.6), s2)
+        c.line(ui.canvas.Pt.new(12.5, 13.0), ui.canvas.Pt.new(12.5, 4.5), s3)
+    }
+    v.decorative()
+}
+
+priv fn matches_issue_scope(it: Issue, scope: u64, lower_q: str) -> bool {
+    if scope == 1u64 && it.assignee_initials != "IH" { return false }
     if lower_q.len() == 0u64 { return true }
     std.text.ascii_lower_str(it.key).contains(lower_q)
         || std.text.ascii_lower_str(it.title).contains(lower_q)
@@ -370,391 +447,572 @@ priv fn matches_issue(it: Issue, lower_q: str, filter: u64) -> bool {
         || std.text.ascii_lower_str(it.assignee_name).contains(lower_q)
 }
 
-priv fn page_heading(p: Page) -> str {
-    match p {
-        .Issues => "My issues"
-        .Inbox => "Inbox"
-        .Cycle => "Cycle 14"
-        .Settings => "Workspace settings"
-    }
-}
-
-priv fn draw_issues(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
+priv fn draw_grouped_issues(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
     let lower_q = std.text.ascii_lower_str(s.search.trim())
-    let shown: u64 = 0u64
+    let total_shown: u64 = 0u64
     for i in 0..s.issues.len() {
-        if matches_issue(s.issues[i], lower_q, s.status_filter) { shown += 1u64 }
+        if matches_issue_scope(s.issues[i], s.scope, lower_q) { total_shown += 1u64 }
     }
-    let id_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MONO)
-        color: .Some(t.text_tertiary)
-    })
-    let title_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_MEDIUM)
+    if total_shown == 0u64 {
+        v.col("empty-wrap", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }, |mut v| {
+            harmo.empty_state_with_action(
+                mut v,
+                "no-issues",
+                harmo.EmptyStateSpec {
+                    icon: .Search
+                    title: "No matching issues"
+                    description: "Adjust your search or switch scope back to All."
+                    action_label: "Clear filters"
+                },
+                t,
+                .ClearSearch,
+            )
+        })
+        return
+    }
+
+    let grp_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MEDIUM)
         color: .Some(t.text)
     })
-    let assignee_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
+    let cnt_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_2XS, ui.FACE_REGULAR)
+        color: .Some(t.text_tertiary)
+    })
+    let id_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_2XS, ui.FACE_MONO)
+        color: .Some(t.text_tertiary)
+    })
+    let title_font = ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
+    let title_st = v.style(ui.Style { font: title_font, color: .Some(t.text) })
+    let lbl_st = v.style(ui.Style {
+        font: ui.Font.aligned(harmo.FONT_2XS, ui.FACE_REGULAR, .Right)
         color: .Some(t.text_secondary)
     })
 
-    harmo.section(
-        mut v,
-        "issues-sec",
-        harmo.SectionSpec {
-            title: "Active issues"
-            description: "Click any issue row to inspect sub-tasks, status, and priority in the slide-over editor."
-        },
-        t,
-        |mut v| {
-            harmo.badge(mut v, "cnt", "${shown} issues", .Neutral, t)
-            harmo.button(
-                mut v,
-                "new-btn",
-                "+ New issue",
-                harmo.ButtonSpec { variant: .Primary, size: .Small },
-                t,
-                .OpenCreateDrawer,
-            )
-        },
-        |mut v| {
-            v.row("toolbar", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
-                v.col("sbox", ui.Box { w: .Fill, h: .Hug }, |mut v| {
-                    harmo.search_input(
-                        mut v,
-                        "q",
-                        harmo.SearchSpec { placeholder: "Filter by key, title, label, or assignee...", value: s.search.clone() },
-                        t,
-                        .ClearFilters,
-                        |move txt| .SetSearch(move txt),
-                    )
-                })
-                harmo.segmented(mut v, "sf", FILTER_LABELS, s.status_filter, .Small, t) { idx => .SetStatusFilter(idx) }
-            })
+    v.scroll("issue-list", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
+        for g in 0..4u64 {
+            let st = status_by_group(g)
+            let count: u64 = 0u64
+            for i in 0..s.issues.len() {
+                if s.issues[i].status == st && matches_issue_scope(s.issues[i], s.scope, lower_q) {
+                    count += 1u64
+                }
+            }
+            if count == 0u64 { continue }
+            let collapsed = s.group_collapsed[g]
 
-            if shown == 0u64 {
+            // 32pt full-bleed group header on bg_secondary
+            v.row(
+                "grp-${g}",
+                ui.Box {
+                    w: .Fill
+                    h: .Fixed { pt: 32.0 }
+                    gap: 8.0
+                    align: .Center
+                    style: v.style(ui.Style {
+                        bg: .Some(t.bg_secondary)
+                        hover_bg: .Some(t.bg_hover)
+                        pad: ui.Insets.xy(20.0, 0.0)
+                    })
+                },
+                |mut v| {
+                    v.on_click(.ToggleGroup(g))
+                    status_glyph(mut v, "sg", st, t)
+                    v.text("gl", status_name(st), grp_st)
+                    v.text("gc", "${count}", cnt_st)
+                    v.space()
+                    v.text("chev", if collapsed { "Show" } else { "" }, cnt_st)
+                },
+            )
+            harmo.divider(mut v, "gd-${g}", t)
+
+            if !collapsed {
+                for i in 0..s.issues.len() {
+                    let it = s.issues[i]
+                    if it.status != st || !matches_issue_scope(it, s.scope, lower_q) { continue }
+                    let fit_title = harmo.text_fit(mut v, it.title, title_font, 410.0)
+                    v.row_ix(
+                        it.id,
+                        ui.Box {
+                            w: .Fill
+                            h: .Fixed { pt: 40.0 }
+                            gap: 10.0
+                            align: .Center
+                            style: v.style(ui.Style {
+                                bg: .Some(t.bg)
+                                hover_bg: .Some(t.bg_hover)
+                                pad: ui.Insets.xy(20.0, 0.0)
+                            })
+                        },
+                        |mut v| {
+                            v.on_click(.OpenIssue(it.id))
+                            status_glyph(mut v, "st", it.status, t)
+                            v.text_box("id", it.key, .Fixed { pt: 62.0 }, .Hug, id_st)
+                            v.text_box("tl", fit_title, .Fill, .Hug, title_st)
+                            v.text_box("lb", it.label, .Fixed { pt: 76.0 }, .Hug, lbl_st)
+                            priority_glyph(mut v, "pr", it.priority, t)
+                            harmo.avatar(
+                                mut v,
+                                "av",
+                                harmo.AvatarSpec {
+                                    initials: it.assignee_initials.clone()
+                                    size: 20.0
+                                    accent: .Some(it.assignee_accent)
+                                },
+                                t,
+                            )
+                        },
+                    )
+                    harmo.divider(mut v, "id-${it.id}", t)
+                }
+            }
+        }
+    })
+}
+
+priv fn draw_issue_detail(s: Model, mut v: ui.View<Msg>, id: u64, t: harmo.Tokens) {
+    let found_ix: Option<u64> = .None
+    for i in 0..s.issues.len() {
+        if s.issues[i].id == id { found_ix = .Some(i); break }
+    }
+    let .Some(ix) = found_ix else { return }
+    let it = s.issues[ix]
+
+    let prop_lbl_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_2XS, ui.FACE_REGULAR)
+        color: .Some(t.text_tertiary)
+    })
+    let prop_val_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MEDIUM)
+        color: .Some(t.text)
+    })
+    let opt_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
+        color: .Some(t.text_secondary)
+    })
+    let opt_sel_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MEDIUM)
+        color: .Some(t.primary)
+    })
+    let desc_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_MD, ui.FACE_USER)
+        color: .Some(t.text_secondary)
+    })
+
+    v.col("detail-view", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
+        // 44pt breadcrumb bar
+        v.row(
+            "d-bar",
+            ui.Box {
+                w: .Fill
+                h: .Fixed { pt: 44.0 }
+                gap: 8.0
+                align: .Center
+                style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 0.0) })
+            },
+            |mut v| {
+                harmo.button(mut v, "back", "← Issues", harmo.ButtonSpec { variant: .Tertiary, size: .XSmall }, t, .CloseIssue)
+                v.text(
+                    "key",
+                    it.key,
+                    v.style(ui.Style { font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MONO), color: .Some(t.text_tertiary) }),
+                )
+                v.space()
+                harmo.kbd(mut v, "esc", "Esc", t)
+            },
+        )
+        harmo.divider(mut v, "dd0", t)
+
+        v.row("d-split", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
+            // Left 640pt reading/sub-task column
+            v.scroll(
+                "d-left",
+                ui.Box {
+                    w: .Fill
+                    h: .Fill
+                    align: .Center
+                    style: v.style(ui.Style { pad: ui.Insets.xy(32.0, 28.0) })
+                },
+                |mut v| {
+                    v.col("d-col", ui.Box { w: .Fill, max_w: 640.0, h: .Hug, gap: 20.0 }, |mut v| {
+                        v.text_box(
+                            "title",
+                            it.title,
+                            .Fill,
+                            .Hug,
+                            v.style(ui.Style { font: ui.Font.sized(harmo.FONT_LG, ui.FACE_MEDIUM), color: .Some(t.text) }),
+                        )
+                        v.text_box("desc", it.description, .Fill, .Hug, desc_st)
+                        harmo.divider(mut v, "dd-sub", t)
+                        v.col("subs", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }, |mut v| {
+                            v.text(
+                                "sh",
+                                "Sub-issues (${it.subtasks.len()})",
+                                v.style(ui.Style { font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MEDIUM), color: .Some(t.text_tertiary) }),
+                            )
+                            for si in 0..it.subtasks.len() {
+                                harmo.checkbox(
+                                    mut v,
+                                    "st-${si}",
+                                    harmo.CheckboxSpec { label: it.subtasks[si].title.clone(), state: it.subtasks[si].state },
+                                    t,
+                                    .ToggleIssueSubtask(si),
+                                )
+                            }
+                        })
+                    })
+                },
+            )
+
+            // Right 240pt live property rail behind 1pt rule (instant apply — zero Save button!)
+            v.rect("d-rule", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(t.border) }) })
+            v.col(
+                "d-rail",
+                ui.Box {
+                    w: .Fixed { pt: 240.0 }
+                    h: .Fill
+                    gap: 4.0
+                    style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 20.0) })
+                },
+                |mut v| {
+                    v.text("ph", "Properties", prop_lbl_st)
+                    v.spacer("sp0", .Fixed { pt: 1.0 }, .Fixed { pt: 6.0 })
+
+                    // Status inline expandable property
+                    v.row(
+                        "p-status",
+                        ui.Box {
+                            w: .Fill
+                            h: .Fixed { pt: 32.0 }
+                            gap: 8.0
+                            align: .Center
+                            style: v.style(ui.Style {
+                                bg: .Some(ui.Color.clear())
+                                hover_bg: .Some(t.bg_hover)
+                                radius: harmo.RADIUS_SM
+                                pad: ui.Insets.xy(6.0, 0.0)
+                            })
+                        },
+                        |mut v| {
+                            v.on_click(.TogglePropPicker(.Status))
+                            v.text_box("l", "Status", .Fixed { pt: 64.0 }, .Hug, prop_lbl_st)
+                            status_glyph(mut v, "g", it.status, t)
+                            v.text("v", status_name(it.status), prop_val_st)
+                        },
+                    )
+                    if s.open_prop is .Status {
+                        v.col(
+                            "st-opts",
+                            ui.Box {
+                                w: .Fill
+                                h: .Hug
+                                gap: 2.0
+                                style: v.style(ui.Style {
+                                    bg: .Some(t.bg_secondary)
+                                    radius: harmo.RADIUS_SM
+                                    pad: ui.Insets.all(4.0)
+                                })
+                            },
+                            |mut v| {
+                                for g in 0..4u64 {
+                                    let opt_st_val = status_by_group(g)
+                                    let is_cur = it.status == opt_st_val
+                                    v.row_ix(
+                                        g,
+                                        ui.Box {
+                                            w: .Fill
+                                            h: .Fixed { pt: 28.0 }
+                                            gap: 8.0
+                                            align: .Center
+                                            style: v.style(ui.Style {
+                                                bg: .Some(if is_cur { t.primary_tint } else { ui.Color.clear() })
+                                                hover_bg: .Some(t.bg_hover)
+                                                radius: harmo.RADIUS_SM
+                                                pad: ui.Insets.xy(8.0, 0.0)
+                                            })
+                                        },
+                                        |mut v| {
+                                            v.on_click(.SetIssueStatus(opt_st_val))
+                                            status_glyph(mut v, "g", opt_st_val, t)
+                                            v.text("l", status_name(opt_st_val), if is_cur { opt_sel_st } else { opt_st })
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    }
+
+                    // Priority inline expandable property
+                    v.row(
+                        "p-prio",
+                        ui.Box {
+                            w: .Fill
+                            h: .Fixed { pt: 32.0 }
+                            gap: 8.0
+                            align: .Center
+                            style: v.style(ui.Style {
+                                bg: .Some(ui.Color.clear())
+                                hover_bg: .Some(t.bg_hover)
+                                radius: harmo.RADIUS_SM
+                                pad: ui.Insets.xy(6.0, 0.0)
+                            })
+                        },
+                        |mut v| {
+                            v.on_click(.TogglePropPicker(.Priority))
+                            v.text_box("l", "Priority", .Fixed { pt: 64.0 }, .Hug, prop_lbl_st)
+                            priority_glyph(mut v, "g", it.priority, t)
+                            v.text("v", priority_name(it.priority), prop_val_st)
+                        },
+                    )
+                    if s.open_prop is .Priority {
+                        v.col(
+                            "pr-opts",
+                            ui.Box {
+                                w: .Fill
+                                h: .Hug
+                                gap: 2.0
+                                style: v.style(ui.Style {
+                                    bg: .Some(t.bg_secondary)
+                                    radius: harmo.RADIUS_SM
+                                    pad: ui.Insets.all(4.0)
+                                })
+                            },
+                            |mut v| {
+                                for pi in 0..4u64 {
+                                    let pval = priority_from_idx(pi)
+                                    let is_cur = it.priority == pval
+                                    v.row_ix(
+                                        pi,
+                                        ui.Box {
+                                            w: .Fill
+                                            h: .Fixed { pt: 28.0 }
+                                            gap: 8.0
+                                            align: .Center
+                                            style: v.style(ui.Style {
+                                                bg: .Some(if is_cur { t.primary_tint } else { ui.Color.clear() })
+                                                hover_bg: .Some(t.bg_hover)
+                                                radius: harmo.RADIUS_SM
+                                                pad: ui.Insets.xy(8.0, 0.0)
+                                            })
+                                        },
+                                        |mut v| {
+                                            v.on_click(.SetIssuePriority(pval))
+                                            priority_glyph(mut v, "g", pval, t)
+                                            v.text("l", priority_name(pval), if is_cur { opt_sel_st } else { opt_st })
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    }
+
+                    // Assignee row
+                    v.row("p-ass", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(6.0, 0.0) }) }, |mut v| {
+                        v.text_box("l", "Assignee", .Fixed { pt: 64.0 }, .Hug, prop_lbl_st)
+                        harmo.avatar(mut v, "av", harmo.AvatarSpec { initials: it.assignee_initials.clone(), size: 20.0, accent: .Some(it.assignee_accent) }, t)
+                        v.text("v", it.assignee_name, prop_val_st)
+                    })
+
+                    // Label row
+                    v.row("p-lbl", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(6.0, 0.0) }) }, |mut v| {
+                        v.text_box("l", "Label", .Fixed { pt: 64.0 }, .Hug, prop_lbl_st)
+                        harmo.tag(mut v, "tg", it.label, .None, t)
+                    })
+
+                    v.spacer("push", .Fixed { pt: 1.0 }, .Fill)
+                    harmo.divider(mut v, "dr-d", t)
+                    harmo.button(
+                        mut v,
+                        "del",
+                        "Delete issue",
+                        harmo.ButtonSpec { variant: .Tertiary, size: .Small, destructive: true, fill: true },
+                        t,
+                        .RequestDeleteOpenIssue,
+                    )
+                },
+            )
+        })
+    })
+}
+
+priv fn draw_inbox(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
+    let head_font = ui.Font.sized(harmo.FONT_SM, ui.FACE_MEDIUM)
+    let det_font = ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
+    let head_st = v.style(ui.Style { font: head_font, color: .Some(t.text) })
+    let det_st = v.style(ui.Style { font: det_font, color: .Some(t.text_secondary) })
+    let tm_st = v.style(ui.Style { font: ui.Font.sized(harmo.FONT_2XS, ui.FACE_REGULAR), color: .Some(t.text_tertiary) })
+
+    v.col("inbox-view", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
+        v.row(
+            "i-bar",
+            ui.Box {
+                w: .Fill
+                h: .Fixed { pt: 44.0 }
+                align: .Center
+                style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 0.0) })
+            },
+            |mut v| {
+                v.text(
+                    "t",
+                    "Inbox",
+                    v.style(ui.Style { font: ui.Font.sized(harmo.FONT_SM, ui.FACE_MEDIUM), color: .Some(t.text) }),
+                )
+            },
+        )
+        harmo.divider(mut v, "id0", t)
+
+        if s.inbox.len() == 0u64 {
+            v.col("iz", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }, |mut v| {
                 harmo.empty_state_with_action(
                     mut v,
                     "empty",
                     harmo.EmptyStateSpec {
-                        icon: .Search
-                        title: "No matching issues"
-                        description: "No issues match your current search and status filter. Reset filters or create a new issue."
-                        action_label: "Clear filters"
-                    },
-                    t,
-                    .ClearFilters,
-                )
-            } else {
-                v.col(
-                    "table-frame",
-                    ui.Box {
-                        w: .Fill
-                        h: .Hug
-                        gap: 0.0
-                        style: v.style(ui.Style {
-                            bg: .Some(t.bg)
-                            border_w: 1.0
-                            border: .Some(t.border)
-                            radius: harmo.RADIUS
-                            clip_children: true
-                        })
-                    },
-                    |mut v| {
-                        harmo.table_header(mut v, "th", ISSUE_HEADERS, ISSUE_COLS, t)
-                        for i in 0..s.issues.len() {
-                            if !matches_issue(s.issues[i], lower_q, s.status_filter) { continue }
-                            let it = s.issues[i]
-                            let is_sel = s.drawer_open && s.editing_id == it.id
-                            harmo.divider(mut v, "d-${it.id}", t)
-                            v.col_ix(it.id, ui.Box { w: .Fill, h: .Hug }, |mut v| {
-                                v.on_click(.OpenEditDrawer(it.id))
-                                harmo.table_row(
-                                    mut v,
-                                    "row",
-                                    ISSUE_COLS,
-                                    harmo.TableRowSpec { highlighted: is_sel, interactive: true },
-                                    t,
-                                ) { mut v =>
-                                    v.text_box("k", it.key, .Fill, .Hug, id_st)
-                                    v.row("tl", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
-                                        v.text_box("t", it.title, .Fill, .Hug, title_st)
-                                        harmo.tag(mut v, "tg", it.label, .None, t)
-                                    })
-                                    harmo.status(mut v, "st", status_label(it.status), status_kind(it.status), false, t)
-                                    harmo.badge(mut v, "pr", priority_label(it.priority), priority_tone(it.priority), t)
-                                    v.row("as", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
-                                        harmo.avatar(
-                                            mut v,
-                                            "av",
-                                            harmo.AvatarSpec {
-                                                initials: it.assignee_initials.clone()
-                                                size: 24.0
-                                                accent: .Some(it.assignee_accent)
-                                            },
-                                            t,
-                                        )
-                                        v.text_box("nm", it.assignee_name, .Fill, .Hug, assignee_st)
-                                    })
-                                }
-                            })
-                        }
-                    },
-                )
-            }
-        },
-    )
-}
-
-priv fn draw_inbox(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
-    let unread: u64 = 0u64
-    for i in 0..s.inbox.len() {
-        if s.inbox[i].unread { unread += 1u64 }
-    }
-    let summary_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
-        color: .Some(t.text)
-    })
-    let time_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_2XS, ui.FACE_MONO)
-        color: .Some(t.text_tertiary)
-    })
-
-    harmo.section(
-        mut v,
-        "inbox-sec",
-        harmo.SectionSpec {
-            title: "Triage notifications"
-            description: "Mentions, review requests, and cycle updates for your assigned issues."
-        },
-        t,
-        |mut v| {
-            harmo.badge(mut v, "ub", "${unread} unread", if unread > 0u64 { .Accent } else { .Neutral }, t)
-        },
-        |mut v| {
-            if unread > 0u64 {
-                harmo.banner_with_action(
-                    mut v,
-                    "unread-ban",
-                    harmo.BannerSpec {
-                        kind: .Info
-                        message: "You have ${unread} unread updates waiting across Cycle 14."
-                        action_label: "Mark all read"
-                    },
-                    t,
-                    .MarkAllInboxRead,
-                )
-            }
-
-            if s.inbox.len() == 0u64 {
-                harmo.empty_state_with_action(
-                    mut v,
-                    "inbox-zero",
-                    harmo.EmptyStateSpec {
-                        icon: .Bell
+                        icon: .Inbox
                         title: "Inbox zero"
-                        description: "Every notification has been triaged. New mentions and PR approvals will appear here."
+                        description: "Every notification has been triaged. Click restore to reload demo updates."
                         action_label: "Restore demo inbox"
                     },
                     t,
                     .RestoreInbox,
                 )
-            } else {
-                harmo.card(mut v, "inbox-card", .Raised, t) { mut v =>
-                    for i in 0..s.inbox.len() {
-                        let item = s.inbox[i]
-                        if i > 0u64 { harmo.divider(mut v, "idiv-${item.id}", t) }
-                        v.row_ix(
-                            item.id,
+            })
+            return
+        }
+
+        v.scroll("ilist", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
+            for i in 0..s.inbox.len() {
+                let item = s.inbox[i]
+                let is_sel = item.id == s.selected_inbox_id
+                let fit_h = harmo.text_fit(mut v, item.headline, head_font, 520.0)
+                let fit_d = harmo.text_fit(mut v, item.detail, det_font, 520.0)
+
+                v.row_ix(
+                    item.id,
+                    ui.Box {
+                        w: .Fill
+                        h: .Fixed { pt: 56.0 }
+                        gap: 10.0
+                        align: .Center
+                        style: v.style(ui.Style {
+                            bg: .Some(if is_sel { t.bg_secondary } else { t.bg })
+                            hover_bg: .Some(t.bg_hover)
+                            pad: ui.Insets.xy(20.0, 0.0)
+                        })
+                    },
+                    |mut v| {
+                        v.on_click(.OpenInboxItem(item.id))
+                        v.col("dot-box", ui.Box { w: .Fixed { pt: 10.0 }, h: .Fill, align: .Center, justify: .Center }, |mut v| {
+                            v.decorative()
+                            if item.unread {
+                                v.rect("d", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: v.style(ui.Style { bg: .Some(t.primary), corners: .Circle }) })
+                            }
+                        })
+                        harmo.avatar(
+                            mut v,
+                            "av",
+                            harmo.AvatarSpec { initials: item.actor_initials.clone(), size: 28.0, accent: .Some(item.actor_accent) },
+                            t,
+                        )
+                        v.col("copy", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }, |mut v| {
+                            v.text("h", fit_h, head_st)
+                            v.text("d", fit_d, det_st)
+                        })
+                        v.text("tm", item.time, tm_st)
+                        v.row(
+                            "acts",
                             ui.Box {
-                                w: .Fill
+                                w: .Fixed { pt: 60.0 }
                                 h: .Hug
-                                gap: harmo.SPACE_XS
-                                align: .Center
-                                style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 4.0) })
+                                gap: 4.0
+                                justify: .End
+                                style: v.style(ui.Style {
+                                    opacity: if is_sel { 1.0 } else { 0.0 }
+                                    hover_opacity: .Some(1.0)
+                                    pressed_opacity: .Some(1.0)
+                                    inherit_hover: true
+                                })
                             },
                             |mut v| {
-                                harmo.avatar(
+                                harmo.icon_button(
                                     mut v,
-                                    "av",
-                                    harmo.AvatarSpec {
-                                        initials: item.actor_initials.clone()
-                                        size: 28.0
-                                        accent: .Some(item.actor_accent)
-                                    },
-                                    t,
-                                )
-                                v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }, |mut v| {
-                                    v.row("meta", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
-                                        harmo.badge(mut v, "k", item.issue_key, if item.unread { .Accent } else { .Neutral }, t)
-                                        harmo.tag(mut v, "tg", item.tag, if item.unread { .Some(t.primary) } else { .None }, t)
-                                        v.text("tm", item.time, time_st)
-                                    })
-                                    v.text_box("msg", item.summary, .Fill, .Hug, summary_st)
-                                })
-                                harmo.button(
-                                    mut v,
-                                    "snooze",
-                                    "Snooze",
-                                    harmo.ButtonSpec { variant: .Tertiary, size: .XSmall },
+                                    "snz",
+                                    harmo.IconButtonSpec { label: "Snooze", icon: .Clock, size: 28.0, icon_size: 16.0, bare: true },
                                     t,
                                     .SnoozeInbox(item.id),
                                 )
-                                harmo.button(
+                                harmo.icon_button(
                                     mut v,
-                                    "done",
-                                    "Done",
-                                    harmo.ButtonSpec { variant: .Secondary, size: .XSmall },
+                                    "dn",
+                                    harmo.IconButtonSpec { label: "Mark done", icon: .Check, size: 28.0, icon_size: 16.0, bare: true },
                                     t,
                                     .MarkInboxDone(item.id),
                                 )
                             },
                         )
-                    }
-                }
+                    },
+                )
+                harmo.divider(mut v, "idiv-${item.id}", t)
             }
-        },
-    )
+        })
+    })
 }
 
 priv fn draw_cycle(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
     let total = s.issues.len()
     let done_cnt: u64 = 0u64
-    let active_cnt: u64 = 0u64
-    let todo_cnt: u64 = 0u64
     for i in 0..total {
-        match s.issues[i].status {
-            .Done => done_cnt += 1u64
-            .InProgress | .InReview => active_cnt += 1u64
-            .Todo => todo_cnt += 1u64
-        }
+        if s.issues[i].status is .Done { done_cnt += 1u64 }
     }
     let ratio: f32 = if total > 0u64 { done_cnt.to_f32() / total.to_f32() } else { 0.0 }
-    let pct: u64 = (ratio * 100.0 + 0.5).to_u64()
-    let filled_segs: u64 = if total == 0u64 {
-        0u64
-    } else if pct >= 90u64 {
-        4u64
-    } else if pct >= 60u64 {
-        3u64
-    } else if pct >= 30u64 {
-        2u64
-    } else if done_cnt > 0u64 {
-        1u64
-    } else {
-        0u64
-    }
-    let health_kind: harmo.StatusKind = if filled_segs >= 3u64 {
-        .Success
-    } else if filled_segs >= 2u64 {
-        .Warning
-    } else {
-        .Info
-    }
-
-    let head_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_BASE, ui.FACE_MEDIUM)
-        color: .Some(t.text)
-    })
-    let muted_st = v.style(ui.Style {
+    let meta_st = v.style(ui.Style {
         font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
         color: .Some(t.text_tertiary)
     })
 
-    harmo.stat_group(mut v, "cycle-stats", t) { mut v =>
-        harmo.stat_tile(
-            mut v,
-            "scope",
-            harmo.StatSpec { label: "Cycle scope", value: "${total}", trend: "Dec 14–28", caption: "Tracked issues in Cycle 14" },
-            t,
-        )
-        harmo.stat_tile(
-            mut v,
-            "done",
-            harmo.StatSpec { label: "Completed", value: "${done_cnt}", trend: "${pct}%", caption: "Shipped and verified" },
-            t,
-        )
-        harmo.stat_tile(
-            mut v,
-            "active",
-            harmo.StatSpec { label: "In progress", value: "${active_cnt}", trend: "${todo_cnt} todo", caption: "Active engineering focus" },
-            t,
-        )
-    }
-
-    v.row("cycle-grid", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Start }, |mut v| {
-        v.col("c-left", ui.Box { w: .Fill, h: .Hug }, |mut v| {
-            harmo.card(mut v, "velocity", .Raised, t) { mut v =>
-                v.row("vh", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
-                    v.text("h", "Cycle completion", head_st)
-                    v.space()
-                    harmo.badge(mut v, "bp", "${pct}% done", .Success, t)
-                })
-                v.text("l1", "Milestone health (4 quarters)", muted_st)
-                harmo.meter(mut v, "seg-m", harmo.MeterSpec { segments: 4u64, filled: filled_segs, kind: health_kind }, t)
-                v.text("l2", "Live completion ratio", muted_st)
-                harmo.meter_bar(mut v, "bar-m", ratio, t)
-                harmo.divider(mut v, "d1", t)
-                v.row("r1", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
-                    harmo.status(mut v, "s1", "Completed issues", .Success, false, t)
-                    v.space()
-                    v.text("c1", "${done_cnt}", muted_st)
-                })
-                v.row("r2", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
-                    harmo.status(mut v, "s2", "In progress & review", .Info, false, t)
-                    v.space()
-                    v.text("c2", "${active_cnt}", muted_st)
-                })
-                v.row("r3", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
-                    harmo.status(mut v, "s3", "Queued backlog", .Neutral, false, t)
-                    v.space()
-                    v.text("c3", "${todo_cnt}", muted_st)
-                })
-            }
-        })
-
-        v.col("c-right", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
-            harmo.card(mut v, "team-card", .Tinted, t) { mut v =>
-                v.text("h", "Active contributors", head_st)
-                v.row("avs", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
-                    harmo.avatar(mut v, "a1", harmo.AvatarSpec { initials: "IH", size: 32.0, accent: .Some(.Red) }, t)
-                    harmo.avatar(mut v, "a2", harmo.AvatarSpec { initials: "SR", size: 32.0, accent: .Some(.Purple) }, t)
-                    harmo.avatar(mut v, "a3", harmo.AvatarSpec { initials: "AK", size: 32.0, accent: .Some(.Teal) }, t)
-                    harmo.avatar(mut v, "a4", harmo.AvatarSpec { initials: "DL", size: 32.0, accent: .Some(.Blue) }, t)
-                    harmo.avatar(mut v, "a5", harmo.AvatarSpec { initials: "MP", size: 32.0, accent: .Some(.Green) }, t)
-                })
-                v.row("tags", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
-                    harmo.tag(mut v, "t1", "Renderer", .Some(t.primary), t)
-                    harmo.tag(mut v, "t2", "Motion", .Some(t.status_success), t)
-                    harmo.tag(mut v, "t3", "Tokens", .Some(t.status_warning), t)
-                    harmo.tag(mut v, "t4", "A11y", .Some(t.status_info), t)
-                })
-                v.text_box("note", "Complete or add issues in My Issues to watch cycle metrics update live.", .Fill, .Hug, muted_st)
-            }
-
-            harmo.card(mut v, "cycle-ops", .Raised, t) { mut v =>
-                v.text("h", "Cycle actions", head_st)
-                v.text_box("sub", "Archive completed issues or add scope directly into Cycle 14.", .Fill, .Hug, muted_st)
-                v.row("btns", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
-                    harmo.button(mut v, "add", "+ Add issue", harmo.ButtonSpec { variant: .Primary, size: .Small }, t, .OpenCreateDrawer)
-                    v.space()
-                    harmo.button(
-                        mut v,
-                        "arch",
-                        "Archive completed",
-                        harmo.ButtonSpec { variant: .Secondary, size: .Small, destructive: true, disabled: done_cnt == 0u64 },
-                        t,
-                        .RequestArchiveDone,
+    v.col("cycle-view", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
+        // Calm 72pt Cycle header (replaces SaaS StatGroup!)
+        v.row(
+            "c-head",
+            ui.Box {
+                w: .Fill
+                h: .Fixed { pt: 72.0 }
+                gap: 20.0
+                align: .Center
+                style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 0.0) })
+            },
+            |mut v| {
+                v.col("ct", ui.Box { w: .Hug, h: .Hug, gap: 4.0 }, |mut v| {
+                    v.text(
+                        "h",
+                        "Cycle 14",
+                        v.style(ui.Style { font: ui.Font.sized(harmo.FONT_BASE, ui.FACE_MEDIUM), color: .Some(t.text) }),
                     )
+                    v.text("dt", "Dec 14 – 28", meta_st)
                 })
-            }
-        })
+                v.col("prog", ui.Box { w: .Fixed { pt: 220.0 }, h: .Hug, gap: 6.0 }, |mut v| {
+                    harmo.meter_bar(mut v, "bar", ratio, t)
+                    v.text("pct", "${done_cnt} of ${total} done", meta_st)
+                })
+                v.space()
+                harmo.button(
+                    mut v,
+                    "arch",
+                    "Archive done",
+                    harmo.ButtonSpec { variant: .Secondary, size: .Small, disabled: done_cnt == 0u64 },
+                    t,
+                    .RequestArchiveDone,
+                )
+            },
+        )
+        harmo.divider(mut v, "cd0", t)
+        draw_grouped_issues(s, mut v, t)
     })
 }
 
 priv fn draw_settings(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
     let key_err: str = if s.team_key.trim().len() < 2u64 {
-        "Team key must be at least 2 characters."
+        "Team prefix must be at least 2 characters."
     } else {
         ""
     }
@@ -762,135 +1020,137 @@ priv fn draw_settings(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
         font: ui.Font.sized(harmo.FONT_BASE, ui.FACE_MEDIUM)
         color: .Some(t.text)
     })
-    let muted_st = v.style(ui.Style {
+    let sub_st = v.style(ui.Style {
         font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
         color: .Some(t.text_secondary)
     })
 
-    harmo.tabs(mut v, "set-tabs", SETTINGS_TABS, SETTINGS_TAB_W, s.settings_tab, t) { i => .SetSettingsTab(i) }
+    v.scroll(
+        "set-scroll",
+        ui.Box {
+            w: .Fill
+            h: .Fill
+            align: .Center
+            style: v.style(ui.Style { pad: ui.Insets.xy(32.0, 28.0) })
+        },
+        |mut v| {
+            v.col("set-col", ui.Box { w: .Fill, max_w: 640.0, h: .Hug, gap: harmo.SPACE_MD }, |mut v| {
+                v.text(
+                    "t",
+                    "Settings",
+                    v.style(ui.Style { font: ui.Font.sized(harmo.FONT_LG, ui.FACE_BOLD), color: .Some(t.text) }),
+                )
+                harmo.tabs(mut v, "stabs", SETTINGS_TABS, SETTINGS_TAB_W, s.settings_tab, t) { i => .SetSettingsTab(i) }
 
-    match s.settings_tab {
-        1u64 => {
-            harmo.card(mut v, "wf-card", .Raised, t) { mut v =>
-                for i in 0..4u64 {
-                    if i > 0u64 { harmo.divider(mut v, "pd-${i}", t) }
-                    harmo.setting_switch(
-                        mut v,
-                        "p-${i}",
-                        harmo.SettingSpec {
-                            title: PREF_TITLES[i].clone()
-                            description: PREF_DESCS[i].clone()
-                            checked: s.prefs[i]
-                        },
-                        t,
-                        .TogglePref(i),
-                    )
-                }
-            }
-        }
-        2u64 => {
-            harmo.card(mut v, "sc-card", .Raised, t) { mut v =>
-                v.text("h", "Keyboard shortcuts", head_st)
-                harmo.divider(mut v, "sd0", t)
-                v.row("s1", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
-                    v.text("l", "Create new issue", muted_st)
-                    v.space()
-                    harmo.kbd(mut v, "k", "^N", t)
-                })
-                harmo.divider(mut v, "sd1", t)
-                v.row("s2", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
-                    v.text("l", "Switch workspace views", muted_st)
-                    v.space()
-                    harmo.kbd(mut v, "k", "^1-4", t)
-                })
-                harmo.divider(mut v, "sd2", t)
-                v.row("s3", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
-                    v.text("l", "Toggle sidebar rail", muted_st)
-                    v.space()
-                    harmo.kbd(mut v, "k", "^[", t)
-                })
-                harmo.divider(mut v, "sd3", t)
-                v.row("s4", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
-                    v.text("l", "Cycle Light / Dark / Blood mode", muted_st)
-                    v.space()
-                    harmo.kbd(mut v, "k", "^T", t)
-                })
-            }
-        }
-        _ => {
-            v.col("gen-wrap", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
-                harmo.card(mut v, "gen-card", .Raised, t) { mut v =>
-                    v.text("h", "Workspace identity", head_st)
-                    harmo.text_input(
-                        mut v,
-                        "ws-name",
-                        harmo.InputSpec {
-                            label: "Workspace name"
-                            placeholder: "e.g. Harmo Engineering"
-                            value: s.workspace_name.clone()
-                        },
-                        t,
-                        |move txt| .SetWorkspaceName(move txt),
-                    )
-                    harmo.text_input(
-                        mut v,
-                        "team-key",
-                        harmo.InputSpec {
-                            label: "Issue prefix"
-                            placeholder: "e.g. HRM"
-                            value: s.team_key.clone()
-                            description: "Used when generating new issue keys (e.g. HRM-107)."
-                            error: key_err
-                        },
-                        t,
-                        |move txt| .SetTeamKey(move txt),
-                    )
-                }
-                harmo.card(mut v, "danger-card", .Tinted, t) { mut v =>
-                    v.row("dr", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Center }, |mut v| {
-                        v.col("dt", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
-                            v.text("h", "Reset demo workspace", head_st)
-                            v.text_box("d", "Restore all seeded Cycle 14 issues and inbox notifications.", .Fill, .Hug, muted_st)
+                match s.settings_tab {
+                    1u64 => {
+                        v.col("app-sec", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
+                            v.row("am", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                                v.text("l", "Theme mode", sub_st)
+                                v.space()
+                                harmo.mode_picker(mut v, "mp", s.mode, t) { m => .SetMode(m) }
+                            })
+                            harmo.divider(mut v, "ad1", t)
+                            v.row("aa", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                                v.text("l", "Accent color", sub_st)
+                                v.space()
+                                harmo.accent_swatches(mut v, "as", s.accent, t) { a => .SetAccent(a) }
+                            })
                         })
-                        harmo.button(
-                            mut v,
-                            "reset",
-                            "Reset workspace",
-                            harmo.ButtonSpec { variant: .Secondary, size: .Small, destructive: true },
-                            t,
-                            .RequestResetWorkspace,
-                        )
-                    })
+                    }
+                    2u64 => {
+                        v.col("wf-sec", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }, |mut v| {
+                            for i in 0..4u64 {
+                                if i > 0u64 { harmo.divider(mut v, "pd-${i}", t) }
+                                harmo.setting_switch(
+                                    mut v,
+                                    "pf-${i}",
+                                    harmo.SettingSpec {
+                                        title: PREF_TITLES[i].clone()
+                                        description: PREF_DESCS[i].clone()
+                                        checked: s.prefs[i]
+                                    },
+                                    t,
+                                    .TogglePref(i),
+                                )
+                            }
+                        })
+                    }
+                    _ => {
+                        v.col("gen-sec", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
+                            harmo.text_input(
+                                mut v,
+                                "ws",
+                                harmo.InputSpec {
+                                    label: "Workspace name"
+                                    placeholder: "Harmo Engineering"
+                                    value: s.workspace_name.clone()
+                                },
+                                t,
+                                |move txt| .SetWorkspaceName(move txt),
+                            )
+                            harmo.text_input(
+                                mut v,
+                                "tk",
+                                harmo.InputSpec {
+                                    label: "Issue prefix"
+                                    placeholder: "HRM"
+                                    value: s.team_key.clone()
+                                    description: "Used for newly created issue keys."
+                                    error: key_err
+                                },
+                                t,
+                                |move txt| .SetTeamKey(move txt),
+                            )
+                            harmo.divider(mut v, "gd", t)
+                            v.row("rst", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Center }, |mut v| {
+                                v.col("rt", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
+                                    v.text("h", "Reset demo data", head_st)
+                                    v.text("d", "Restore the seeded Cycle 14 issues and inbox.", sub_st)
+                                })
+                                harmo.button(
+                                    mut v,
+                                    "go",
+                                    "Reset workspace",
+                                    harmo.ButtonSpec { variant: .Secondary, size: .Small, destructive: true },
+                                    t,
+                                    .RequestResetWorkspace,
+                                )
+                            })
+                        })
+                    }
                 }
             })
-        }
-    }
+        },
+    )
 }
 
-/// Renders one complete frame of the Harmo Linear desktop issue tracker.
+/// Renders one complete frame of Harmo Linear.
 pub fn draw(s: Model, mut v: ui.View<Msg>) {
     let t = harmo.Tokens.resolve(s.mode, s.accent)
     let cmd = ui.Mods { cmd: true }
+    let cmd_shift = ui.Mods { cmd: true, shift: true }
     let dialog_open = !(s.confirm is .None)
 
     if !s.drawer_open && !dialog_open {
         v.key(.Char { ch: 't' }, cmd, .CycleMode)
+        v.key(.Char { ch: 't' }, cmd_shift, .CycleAccent)
         v.key(.Char { ch: '[' }, cmd, .ToggleSidebar)
         v.key(.Char { ch: 'n' }, cmd, .OpenCreateDrawer)
+        v.key(.Char { ch: 'k' }, cmd, .ToggleSearch)
         v.key(.Char { ch: '1' }, cmd, .SetPage(.Issues))
         v.key(.Char { ch: '2' }, cmd, .SetPage(.Inbox))
         v.key(.Char { ch: '3' }, cmd, .SetPage(.Cycle))
         v.key(.Char { ch: '4' }, cmd, .SetPage(.Settings))
+        if s.open_issue_id is .Some(_) {
+            v.key(.Escape, ui.Mods {}, .CloseIssue)
+        }
     }
 
     let unread_cnt: u64 = 0u64
     for i in 0..s.inbox.len() {
         if s.inbox[i].unread { unread_cnt += 1u64 }
     }
-    let muted_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
-        color: .Some(t.text_tertiary)
-    })
     let body_st = v.style(ui.Style {
         font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
         color: .Some(t.text_secondary)
@@ -901,6 +1161,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
             "shell",
             ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: v.style(ui.Style { bg: .Some(t.bg) }) },
             |mut v| {
+                // 220pt calm labelled sidebar (no divider under header, neutral badge on Inbox only)
                 harmo.sidebar(
                     mut v,
                     "sidebar",
@@ -908,6 +1169,8 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                         brand: "Linear"
                         brand_mark: "L"
                         collapsed: s.sidebar_collapsed
+                        expanded_width: 220.0
+                        show_divider: false
                     },
                     t,
                     .ToggleSidebar,
@@ -915,25 +1178,13 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                     harmo.sidebar_section_label(mut v, "sec-ws", "Workspace", s.sidebar_collapsed, t)
                     harmo.sidebar_item(
                         mut v,
-                        "nav-issues",
-                        harmo.SidebarItemSpec {
-                            label: "My issues"
-                            icon: .Layers
-                            badge: "${s.issues.len()}"
-                            active: s.page is .Issues
-                            collapsed: s.sidebar_collapsed
-                        },
-                        t,
-                        .SetPage(.Issues),
-                    )
-                    harmo.sidebar_item(
-                        mut v,
                         "nav-inbox",
                         harmo.SidebarItemSpec {
                             label: "Inbox"
                             icon: .Inbox
                             badge: if unread_cnt > 0u64 { "${unread_cnt}" } else { "" }
-                            active: s.page is .Inbox
+                            badge_tone: .Neutral
+                            active: s.page is .Inbox && s.open_issue_id is .None
                             collapsed: s.sidebar_collapsed
                         },
                         t,
@@ -941,133 +1192,115 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                     )
                     harmo.sidebar_item(
                         mut v,
+                        "nav-issues",
+                        harmo.SidebarItemSpec {
+                            label: "Issues"
+                            icon: .Layers
+                            active: s.page is .Issues && s.open_issue_id is .None
+                            collapsed: s.sidebar_collapsed
+                        },
+                        t,
+                        .SetPage(.Issues),
+                    )
+                    harmo.sidebar_item(
+                        mut v,
                         "nav-cycle",
                         harmo.SidebarItemSpec {
                             label: "Cycle 14"
                             icon: .Grid
-                            active: s.page is .Cycle
+                            active: s.page is .Cycle && s.open_issue_id is .None
                             collapsed: s.sidebar_collapsed
                         },
                         t,
                         .SetPage(.Cycle),
                     )
+                    v.spacer("push", .Fixed { pt: 0.0 }, .Fill)
                     harmo.sidebar_item(
                         mut v,
                         "nav-settings",
                         harmo.SidebarItemSpec {
                             label: "Settings"
-                            icon: .Bell
-                            active: s.page is .Settings
+                            icon: .Settings
+                            active: s.page is .Settings && s.open_issue_id is .None
                             collapsed: s.sidebar_collapsed
                         },
                         t,
                         .SetPage(.Settings),
                     )
-                    v.spacer("push", .Fixed { pt: 0.0 }, .Fill)
-                    if !s.sidebar_collapsed {
-                        harmo.divider(mut v, "sb-d", t)
-                        v.row(
-                            "sb-user",
-                            ui.Box {
-                                w: .Fill
-                                h: .Hug
-                                gap: harmo.SPACE_2XS
-                                align: .Center
-                                style: v.style(ui.Style { pad: ui.Insets.xy(4.0, 4.0) })
-                            },
-                            |mut v| {
-                                harmo.avatar(mut v, "me", harmo.AvatarSpec { initials: "IH", size: 28.0 }, t)
-                                v.col("meta", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }, |mut v| {
-                                    v.text_box(
-                                        "nm",
-                                        "Imran Hajiyev",
-                                        .Fill,
-                                        .Hug,
-                                        v.style(ui.Style { font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MEDIUM), color: .Some(t.text) }),
-                                    )
-                                    v.text_box("rl", s.workspace_name, .Fill, .Hug, muted_st)
-                                })
-                            },
-                        )
-                    }
                 }
 
-                v.col(
-                    "page",
-                    ui.Box {
-                        w: .Fill
-                        h: .Fill
-                        gap: harmo.SPACE_SM
-                        style: v.style(ui.Style { pad: ui.Insets.xy(harmo.SPACE_MD, harmo.SPACE_SM) })
-                    },
-                    |mut v| {
-                        v.row("header", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
-                            v.text(
-                                "title",
-                                page_heading(s.page),
-                                v.style(ui.Style {
-                                    font: ui.Font.sized(harmo.FONT_LG, ui.FACE_BOLD)
-                                    color: .Some(t.text)
-                                }),
-                            )
-                            harmo.status(mut v, "sync", "Synced", .Success, true, t)
-                            v.space()
-                            harmo.accent_swatches(mut v, "accents", s.accent, t) { a => .SetAccent(a) }
-                            harmo.mode_picker(mut v, "mode", s.mode, t) { m => .SetMode(m) }
-                        })
-                        harmo.divider(mut v, "head-rule", t)
-
-                        v.scroll(
-                            "content",
-                            ui.Box {
-                                w: .Fill
-                                h: .Fill
-                                gap: harmo.SPACE_SM
-                                style: v.style(ui.Style { pad: ui.Insets { left: 2.0, top: 2.0, right: 2.0, bottom: 10.0 } })
-                            },
-                            |mut v| {
-                                match s.page {
-                                    .Issues => draw_issues(s, mut v, t)
-                                    .Inbox => draw_inbox(s, mut v, t)
-                                    .Cycle => draw_cycle(s, mut v, t)
-                                    .Settings => draw_settings(s, mut v, t)
-                                }
-                            },
-                        )
-
-                        harmo.divider(mut v, "foot-rule", t)
-                        v.row("status-bar", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Center }, |mut v| {
-                            v.text(
-                                "meta",
-                                "HARMO LINEAR · BLOOD GPU · ${s.mode.label()} / ${s.accent.label()}",
-                                v.style(ui.Style {
-                                    font: ui.Font.sized(harmo.FONT_3XS, ui.FACE_MONO)
-                                    color: .Some(t.text_tertiary)
-                                }),
-                            )
-                            v.space()
-                            v.row("hints", ui.Box { w: .Hug, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
-                                harmo.kbd(mut v, "kn", "^N", t)
-                                v.text("ln", "new issue", muted_st)
-                                harmo.kbd(mut v, "k1", "^1-4", t)
-                                v.text("l1", "views", muted_st)
-                                harmo.kbd(mut v, "ks", "^[", t)
-                                v.text("ls", "sidebar", muted_st)
-                                harmo.kbd(mut v, "kt", "^T", t)
-                                v.text("lt", "mode", muted_st)
-                            })
-                        })
-                    },
-                )
+                // Full-bleed main content area (NO page padding, NO bottom bar, NO top rainbow)
+                v.col("content", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
+                    if s.open_issue_id is .Some(id) {
+                        draw_issue_detail(s, mut v, id, t)
+                    } else {
+                        match s.page {
+                            .Issues => {
+                                // Single crisp 44pt view header -> first issue row starts at y = 76pt!
+                                v.row(
+                                    "view-head",
+                                    ui.Box {
+                                        w: .Fill
+                                        h: .Fixed { pt: 44.0 }
+                                        gap: 12.0
+                                        align: .Center
+                                        style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 0.0) })
+                                    },
+                                    |mut v| {
+                                        v.text(
+                                            "t",
+                                            "Issues",
+                                            v.style(ui.Style { font: ui.Font.sized(harmo.FONT_SM, ui.FACE_MEDIUM), color: .Some(t.text) }),
+                                        )
+                                        harmo.segmented(mut v, "sc", SCOPE_LABELS, s.scope, .Small, t) { i => .SetScope(i) }
+                                        v.space()
+                                        if s.search_open || s.search.len() > 0u64 {
+                                            v.col("sbox", ui.Box { w: .Fixed { pt: 230.0 }, h: .Hug }, |mut v| {
+                                                harmo.search_input(
+                                                    mut v,
+                                                    "q",
+                                                    harmo.SearchSpec { placeholder: "Filter issues…", value: s.search.clone() },
+                                                    t,
+                                                    .ClearSearch,
+                                                    |move txt| .SetSearch(move txt),
+                                                )
+                                            })
+                                        } else {
+                                            harmo.icon_button(
+                                                mut v,
+                                                "s-ic",
+                                                harmo.IconButtonSpec { label: "Search issues", icon: .Search, size: 29.0, icon_size: 16.0, bare: true },
+                                                t,
+                                                .ToggleSearch,
+                                            )
+                                        }
+                                        harmo.button(
+                                            mut v,
+                                            "new",
+                                            "+ New",
+                                            harmo.ButtonSpec { variant: .Primary, size: .Small },
+                                            t,
+                                            .OpenCreateDrawer,
+                                        )
+                                    },
+                                )
+                                harmo.divider(mut v, "vh-rule", t)
+                                draw_grouped_issues(s, mut v, t)
+                            }
+                            .Inbox => draw_inbox(s, mut v, t)
+                            .Cycle => draw_cycle(s, mut v, t)
+                            .Settings => draw_settings(s, mut v, t)
+                        }
+                    }
+                })
             },
         )
 
-        // Issue Create / Detail Right Drawer
-        let drawer_title: str = if s.editing_id == 0u64 { "New issue" } else { "Edit issue" }
+        // Drawer reserved strictly for creating a new issue (480pt)
         harmo.drawer_with_footer(
             mut v,
-            "issue-drawer",
-            harmo.DrawerSpec { open: s.drawer_open, title: drawer_title, width: 460.0 },
+            "create-drawer",
+            harmo.DrawerSpec { open: s.drawer_open, title: "New issue", width: 480.0 },
             t,
             .CloseDrawer,
             |mut v| {
@@ -1076,7 +1309,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                     "d-title",
                     harmo.InputSpec {
                         label: "Title"
-                        placeholder: "Short, actionable issue summary"
+                        placeholder: "Issue summary"
                         value: s.draft_title.clone()
                         error: s.draft_error.clone()
                     },
@@ -1088,7 +1321,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                     "d-desc",
                     harmo.InputSpec {
                         label: "Description"
-                        placeholder: "Add context, repro steps, or acceptance criteria"
+                        placeholder: "Add context or acceptance criteria"
                         value: s.draft_desc.clone()
                         optional_label: "Optional"
                     },
@@ -1096,63 +1329,38 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                     |move txt| .SetDraftDesc(move txt),
                 )
                 harmo.field(mut v, "d-prio", harmo.FieldSpec { label: "Priority" }, t) { mut v =>
-                    harmo.segmented(mut v, "prio-seg", PRIORITY_LABELS, priority_to_idx(s.draft_priority), .Small, t) { i => .SetDraftPriority(i) }
+                    harmo.segmented(mut v, "prio-seg", PRIORITY_LABELS, priority_idx(s.draft_priority), .Small, t) { i => .SetDraftPriority(i) }
                 }
-                harmo.field(mut v, "d-status", harmo.FieldSpec { label: "Status" }, t) { mut v =>
-                    harmo.radio_group(mut v, "st-rg", STATUS_RADIOS, status_to_idx(s.draft_status), t) { i => .SetDraftStatus(i) }
+                let st_idx: u64 = match s.draft_status {
+                    .InProgress => 1u64
+                    .InReview => 2u64
+                    _ => 0u64
                 }
-                harmo.divider(mut v, "d-sub", t)
-                harmo.field(mut v, "d-checks", harmo.FieldSpec { label: "Sub-tasks", description: "Click to mark steps done." }, t) { mut v =>
-                    for i in 0..3u64 {
-                        harmo.checkbox(
-                            mut v,
-                            "sub-${i}",
-                            harmo.CheckboxSpec { label: SUBTASK_LABELS[i].clone(), state: s.draft_subtasks[i] },
-                            t,
-                            .ToggleDraftSubtask(i),
-                        )
-                    }
+                harmo.field(mut v, "d-st", harmo.FieldSpec { label: "Initial status" }, t) { mut v =>
+                    harmo.segmented(mut v, "st-seg", CREATE_STATUS_LABELS, st_idx, .Small, t) { i => .SetDraftStatus(i) }
                 }
             },
             |mut v| {
-                if s.editing_id != 0u64 {
-                    harmo.button(
-                        mut v,
-                        "del",
-                        "Delete",
-                        harmo.ButtonSpec { variant: .Secondary, destructive: true },
-                        t,
-                        .RequestDeleteDraft,
-                    )
-                    v.space()
-                }
                 harmo.button(mut v, "cancel", "Cancel", harmo.ButtonSpec { variant: .Secondary }, t, .CloseDrawer)
-                harmo.button(
-                    mut v,
-                    "save",
-                    if s.editing_id == 0u64 { "Create issue" } else { "Save changes" },
-                    harmo.ButtonSpec { variant: .Primary },
-                    t,
-                    .SaveDraft,
-                )
+                harmo.button(mut v, "create", "Create issue", harmo.ButtonSpec { variant: .Primary }, t, .CreateIssue)
             },
         )
 
-        // Confirmation Dialog (Delete Issue / Archive Completed / Reset Workspace)
+        // Confirmation Dialog
         let (dlg_title, dlg_desc, dlg_cta) = match s.confirm {
             .DeleteIssue(_) => (
                 "Delete this issue?",
-                "This permanently removes the issue and its sub-task progress from Cycle 14.",
+                "Permanently removes this issue and its sub-issues from Cycle 14.",
                 "Delete issue",
             )
             .ArchiveDone => (
                 "Archive completed issues?",
-                "All issues marked Done will be moved out of the active Cycle 14 list.",
+                "Moves all Done issues out of Cycle 14.",
                 "Archive done",
             )
             .ResetWorkspace => (
                 "Reset demo workspace?",
-                "Restores the default seeded Cycle 14 issues and inbox notifications.",
+                "Restores the seeded Cycle 14 issues and inbox notifications.",
                 "Reset workspace",
             )
             .None => ("Confirm", "", "Confirm")
@@ -1238,7 +1446,7 @@ priv fn toggle_check(c: harmo.CheckState) -> harmo.CheckState {
     }
 }
 
-/// Pure Elm-style state reducer for the Harmo Linear issue tracker.
+/// Pure Elm-style state reducer for Harmo Linear.
 pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
         .Noop => {}
@@ -1247,48 +1455,86 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             let next = s.mode.next()
             apply_mode(mut s, next)
         }
+        .CycleAccent => {
+            s.accent = next_accent(s.accent)
+            s.user_picked_accent = true
+        }
         .SetAccent(a) => {
             s.accent = a
             s.user_picked_accent = true
         }
-        .SetPage(p) => s.page = p
-        .ToggleSidebar => s.sidebar_collapsed = !s.sidebar_collapsed
-        .SetSearch(q) => s.search = move q
-        .ClearFilters => {
-            s.search = ""
-            s.status_filter = 0u64
+        .SetPage(p) => {
+            s.page = p
+            s.open_issue_id = .None
+            s.open_prop = .None
         }
-        .SetStatusFilter(f) => s.status_filter = f
-        .SetSettingsTab(i) => s.settings_tab = i
-        .SetWorkspaceName(n) => s.workspace_name = move n
-        .SetTeamKey(k) => s.team_key = move k
-        .TogglePref(i) => {
-            if i < 4u64 { s.prefs[i] = !s.prefs[i] }
+        .ToggleSidebar => s.sidebar_collapsed = !s.sidebar_collapsed
+        .SetScope(sc) => s.scope = sc
+        .ToggleSearch => {
+            s.search_open = !s.search_open
+            if !s.search_open { s.search = "" }
+        }
+        .SetSearch(q) => s.search = move q
+        .ClearSearch => {
+            s.search = ""
+            s.scope = 0u64
+            s.search_open = false
+        }
+        .ToggleGroup(g) => {
+            if g < 4u64 { s.group_collapsed[g] = !s.group_collapsed[g] }
+        }
+        .OpenIssue(id) => {
+            s.open_issue_id = .Some(id)
+            s.open_prop = .None
+        }
+        .CloseIssue => {
+            s.open_issue_id = .None
+            s.open_prop = .None
+        }
+        .TogglePropPicker(p) => {
+            s.open_prop = if s.open_prop == p { .None } else { p }
+        }
+        .SetIssueStatus(st) => {
+            if s.open_issue_id is .Some(id) {
+                for it in mut s.issues {
+                    if it.id == id {
+                        it.status = st
+                        s.open_prop = .None
+                        break
+                    }
+                }
+            }
+        }
+        .SetIssuePriority(p) => {
+            if s.open_issue_id is .Some(id) {
+                for it in mut s.issues {
+                    if it.id == id {
+                        it.priority = p
+                        s.open_prop = .None
+                        break
+                    }
+                }
+            }
+        }
+        .ToggleIssueSubtask(si) => {
+            if s.open_issue_id is .Some(id) {
+                for it in mut s.issues {
+                    if it.id == id {
+                        if si < it.subtasks.len() {
+                            it.subtasks[si].state = toggle_check(it.subtasks[si].state)
+                        }
+                        break
+                    }
+                }
+            }
         }
         .OpenCreateDrawer => {
             s.drawer_open = true
-            s.editing_id = 0u64
             s.draft_title = ""
             s.draft_desc = ""
             s.draft_status = .Todo
             s.draft_priority = .High
-            s.draft_subtasks = [.Unchecked, .Unchecked, .Unchecked]
             s.draft_error = ""
-        }
-        .OpenEditDrawer(id) => {
-            for i in 0..s.issues.len() {
-                if s.issues[i].id == id {
-                    s.drawer_open = true
-                    s.editing_id = id
-                    s.draft_title = s.issues[i].title.clone()
-                    s.draft_desc = s.issues[i].description.clone()
-                    s.draft_status = s.issues[i].status
-                    s.draft_priority = s.issues[i].priority
-                    s.draft_subtasks = s.issues[i].subtasks
-                    s.draft_error = ""
-                    break
-                }
-            }
         }
         .CloseDrawer => {
             s.drawer_open = false
@@ -1299,58 +1545,50 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.draft_title.trim().len() > 0u64 { s.draft_error = "" }
         }
         .SetDraftDesc(txt) => s.draft_desc = move txt
-        .SetDraftStatus(i) => s.draft_status = status_from_idx(i)
-        .SetDraftPriority(i) => s.draft_priority = priority_from_idx(i)
-        .ToggleDraftSubtask(i) => {
-            if i < 3u64 { s.draft_subtasks[i] = toggle_check(s.draft_subtasks[i]) }
+        .SetDraftStatus(i) => {
+            s.draft_status = match i {
+                1u64 => .InProgress
+                2u64 => .InReview
+                _ => .Todo
+            }
         }
-        .SaveDraft => {
+        .SetDraftPriority(i) => s.draft_priority = priority_from_idx(i)
+        .CreateIssue => {
             if !s.drawer_open { return move cmds }
             let trimmed = s.draft_title.trim()
             if trimmed.len() == 0u64 {
                 s.draft_error = "Issue title is required."
                 return move cmds
             }
-            if s.editing_id == 0u64 {
-                let prefix = if s.team_key.trim().len() >= 2u64 { s.team_key.trim() } else { "HRM" }
-                let num = s.next_issue_num
-                s.next_issue_num += 1u64
-                let new_key = "${prefix}-${num}"
-                let new_id = num
-                s.issues.push(Issue {
-                    id: new_id
-                    key: new_key.clone()
-                    title: trimmed.clone()
-                    description: s.draft_desc.trim().clone()
-                    status: s.draft_status
-                    priority: s.draft_priority
-                    label: "Feature"
-                    assignee_initials: "IH"
-                    assignee_name: "Imran H."
-                    assignee_accent: .Red
-                    subtasks: s.draft_subtasks
-                })
-                s.drawer_open = false
-                push_toast(mut s, mut cmds, .Success, "Issue created", "${new_key} added to Cycle 14.")
-            } else {
-                for i in 0..s.issues.len() {
-                    if s.issues[i].id == s.editing_id {
-                        let k = s.issues[i].key.clone()
-                        s.issues[i].title = trimmed.clone()
-                        s.issues[i].description = s.draft_desc.trim().clone()
-                        s.issues[i].status = s.draft_status
-                        s.issues[i].priority = s.draft_priority
-                        s.issues[i].subtasks = s.draft_subtasks
-                        s.drawer_open = false
-                        push_toast(mut s, mut cmds, .Success, "Issue updated", "${k} saved.")
-                        break
-                    }
-                }
-            }
+            let prefix = if s.team_key.trim().len() >= 2u64 { s.team_key.trim() } else { "HRM" }
+            let num = s.next_issue_num
+            s.next_issue_num += 1u64
+            let new_key = "${prefix}-${num}"
+            let desc = if s.draft_desc.trim().len() > 0u64 { s.draft_desc.trim() } else { "No description added yet." }
+            s.issues.push(Issue {
+                id: num
+                key: new_key.clone()
+                title: trimmed.clone()
+                description: desc.clone()
+                status: s.draft_status
+                priority: s.draft_priority
+                label: "Feature"
+                assignee_initials: "IH"
+                assignee_name: "Imran H."
+                assignee_accent: .Red
+                subtasks: [
+                    Subtask { title: "Implement change", state: .Unchecked },
+                    Subtask { title: "Add tests and verify", state: .Unchecked },
+                ]
+            })
+            let g = status_group_idx(s.draft_status)
+            s.group_collapsed[g] = false
+            s.drawer_open = false
+            push_toast(mut s, mut cmds, .Success, "Issue created", "${new_key} added to Cycle 14.")
         }
-        .RequestDeleteDraft => {
-            if s.drawer_open && s.editing_id != 0u64 {
-                s.confirm = .DeleteIssue(s.editing_id)
+        .RequestDeleteOpenIssue => {
+            if s.open_issue_id is .Some(id) {
+                s.confirm = .DeleteIssue(id)
             }
         }
         .RequestArchiveDone => s.confirm = .ArchiveDone
@@ -1366,7 +1604,7 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                         if s.issues[i].id == id {
                             let k = s.issues[i].key.clone()
                             let _ = s.issues.try_remove(i)
-                            s.drawer_open = false
+                            s.open_issue_id = .None
                             push_toast(mut s, mut cmds, .Warning, "Issue deleted", "${k} removed from Cycle 14.")
                             break
                         }
@@ -1384,18 +1622,33 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                             i += 1u64
                         }
                     }
-                    push_toast(mut s, mut cmds, .Info, "Archived completed", "${removed} completed issue(s) archived.")
+                    push_toast(mut s, mut cmds, .Info, "Archived completed", "${removed} Done issue(s) archived.")
                 }
                 .ResetWorkspace => {
                     s.issues = seed_issues()
                     s.inbox = seed_inbox()
                     s.next_issue_num = 107u64
+                    s.open_issue_id = .None
                     s.search = ""
-                    s.status_filter = 0u64
-                    s.drawer_open = false
-                    push_toast(mut s, mut cmds, .Success, "Workspace restored", "Cycle 14 demo data reset.")
+                    s.scope = 0u64
+                    push_toast(mut s, mut cmds, .Success, "Workspace restored", "Cycle 14 demo reset.")
                 }
                 .None => {}
+            }
+        }
+        .OpenInboxItem(id) => {
+            s.selected_inbox_id = id
+            let target_issue: Option<u64> = .None
+            for item in mut s.inbox {
+                if item.id == id {
+                    item.unread = false
+                    target_issue = .Some(item.issue_id)
+                    break
+                }
+            }
+            if target_issue is .Some(iid) {
+                s.open_issue_id = .Some(iid)
+                s.open_prop = .None
             }
         }
         .MarkInboxDone(id) => {
@@ -1403,7 +1656,7 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 if s.inbox[i].id == id {
                     let k = s.inbox[i].issue_key.clone()
                     let _ = s.inbox.try_remove(i)
-                    push_toast(mut s, mut cmds, .Success, "Triaged", "${k} marked as done.")
+                    push_toast(mut s, mut cmds, .Success, "Marked done", "${k} cleared from Inbox.")
                     break
                 }
             }
@@ -1418,15 +1671,15 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 }
             }
         }
-        .MarkAllInboxRead => {
-            for item in mut s.inbox {
-                item.unread = false
-            }
-            push_toast(mut s, mut cmds, .Success, "All caught up", "Marked all notifications as read.")
-        }
         .RestoreInbox => {
             s.inbox = seed_inbox()
             push_toast(mut s, mut cmds, .Info, "Inbox restored", "Loaded 4 sample notifications.")
+        }
+        .SetSettingsTab(i) => s.settings_tab = i
+        .SetWorkspaceName(n) => s.workspace_name = move n
+        .SetTeamKey(k) => s.team_key = move k
+        .TogglePref(i) => {
+            if i < 4u64 { s.prefs[i] = !s.prefs[i] }
         }
         .SetToastHovered(h) => s.toast_hovered = h
         .AutoDismissToast(id) => {

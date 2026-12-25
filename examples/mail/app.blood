@@ -1,21 +1,21 @@
-// Harmo Mail — Native GPU Superhuman-Style Email Client Demo built strictly over `harmo`.
-// Demonstrates a fast, keyboard-first desktop mail workflow in ~1.6 MB native binary:
-//   - Split Inbox (`Primary` / `Updates` / `Newsletters` Tabs) + master-detail Thread Reader
-//   - Instant triage actions: Archive (`^E`), Snooze (`^H`), Star, Delete (`Dialog`), Quick Reply
-//   - Compose Right Drawer (`^N`) with email validation + read-receipt `Checkbox`es
-//   - Inbox Zero (`EmptyState`), Mailbox Quota (`Meter`), Preferences (`SettingSwitch`, `RadioGroup`),
-//     and Sonner-style stacked GPU `Toaster`
+// Harmo Mail — Superhuman / Apple Mail inspired native desktop email client built over `harmo`.
+// Distinct 3-pane full-bleed architecture separated solely by 1pt hairlines:
+//   - 56pt slim icon rail (avatar, Inbox/Starred/Snoozed/Sent/Archive icons + unread dot, Settings)
+//   - 336pt full-bleed thread list with scoped Split Inbox tabs (`Primary` | `Updates` | `Newsletters`),
+//     toggleable inline search, uniform 80pt 3-line rows with UTF-8 `text_fit` ellipsis & AA contrast
+//   - Airy centered 640pt reader canvas with `ui.FACE_USER` reading font, paragraph rhythm,
+//     bare icon toolbar, click-to-expand multi-line Quick Reply, and in-pane multi-line Compose
 namespace harmo.mail
 
-/// Active sidebar folder or settings view.
+/// Active mailbox folder or settings view.
 @derive(Copy, Eq, Show)
 pub enum Folder { Inbox, Starred, Snoozed, Sent, Archive, Settings }
 
-/// Split Inbox bucket (Superhuman-style inbox partitioning).
+/// Superhuman-style Split Inbox bucket.
 @derive(Copy, Eq, Show)
 pub enum SplitBucket { Primary, Updates, Newsletters }
 
-/// One email thread stored in the client.
+/// One email thread stored locally.
 @derive(Eq)
 pub struct Thread {
     pub id: u64
@@ -27,7 +27,7 @@ pub struct Thread {
     pub accent: harmo.Accent
     pub subject: str
     pub snippet: str
-    pub body: str
+    pub paragraphs: Vec<str>
     pub reply_log: str
     pub tag: str
     pub time: str
@@ -41,10 +41,11 @@ pub enum Msg {
     Noop
     SetMode(harmo.Mode)
     CycleMode
+    CycleAccent
     SetAccent(harmo.Accent)
     SetFolder(Folder)
     SetSplit(u64)
-    ToggleSidebar
+    ToggleSearchBar
     SetSearch(str)
     ClearSearch
     SelectThread(u64)
@@ -52,16 +53,19 @@ pub enum Msg {
     ArchiveSelected
     SnoozeSelected
     MoveSelectedToInbox
-    RequestDeleteSelected
-    CloseDialog
-    ConfirmDelete
-    SetQuickReply(str)
+    DeleteSelected
+    UndoLastDelete
+    OpenQuickReply
+    CloseQuickReply
+    SetReplyLine(u64, str)
+    InsertReplyLine(u64)
     SendQuickReply
     OpenCompose
     CloseCompose
     SetComposeTo(str)
     SetComposeSubject(str)
-    SetComposeBody(str)
+    SetComposeLine(u64, str)
+    InsertComposeLine(u64)
     ToggleComposeOpt(u64)
     SendCompose
     RestoreSampleMail
@@ -72,26 +76,27 @@ pub enum Msg {
     DismissToast(u64)
 }
 
-/// Complete state for the Superhuman-style mail client.
+/// Complete state for Harmo Mail.
 pub struct Model {
     pub mode: harmo.Mode = .Light
     pub accent: harmo.Accent = .Purple
     pub user_picked_accent: bool = false
     pub folder: Folder = .Inbox
     pub split: u64 = 0u64
-    pub sidebar_collapsed: bool = false
+    pub search_open: bool = false
     pub search: str = ""
     pub threads: Vec<Thread> = []
     pub selected_id: u64 = 1u64
     pub next_id: u64 = 10u64
-    pub quick_reply: str = ""
+    pub reply_open: bool = false
+    pub reply_lines: Vec<str> = [""]
     pub compose_open: bool = false
     pub compose_to: str = ""
     pub compose_subject: str = ""
-    pub compose_body: str = ""
+    pub compose_lines: Vec<str> = ["", "", ""]
     pub compose_opts: [harmo.CheckState; 2] = [.Checked, .Unchecked]
     pub compose_error: str = ""
-    pub delete_dialog_open: bool = false
+    pub last_deleted: Option<Thread> = .None
     pub prefs: [bool; 4] = [true, true, false, true]
     pub density: u64 = 1u64
     pub toasts: Vec<harmo.ToastEntry> = []
@@ -100,9 +105,9 @@ pub struct Model {
 }
 
 priv const SPLIT_LABELS: [str; 3] = ["Primary", "Updates", "Newsletters"]
-priv const SPLIT_WIDTHS: [f32; 3] = [78.0, 78.0, 102.0]
+priv const SPLIT_WIDTHS: [f32; 3] = [74.0, 74.0, 96.0]
 priv const DENSITY_LABELS: [str; 3] = [
-    "Compact — fit maximum threads per screen",
+    "Compact — dense inbox scanning",
     "Default — balanced Superhuman rhythm",
     "Comfortable — generous reading margins",
 ]
@@ -114,9 +119,9 @@ priv const PREF_TITLES: [str; 4] = [
 ]
 priv const PREF_DESCS: [str; 4] = [
     "Separate VIP messages from automated updates and newsletters.",
-    "Hold outgoing mail briefly so you can cancel accidental sends.",
-    "Show delivery confirmation indicators on sent threads.",
-    "Immediately open the next thread when archiving or snoozing.",
+    "Hold outgoing mail briefly so accidental sends can be cancelled.",
+    "Show subtle delivery indicators on sent threads.",
+    "Immediately open the next conversation after archiving or snoozing.",
 ]
 
 priv fn seed_threads() -> Vec<Thread> {
@@ -130,12 +135,17 @@ priv fn seed_threads() -> Vec<Thread> {
             initials: "EV"
             accent: .Purple
             subject: "Harmo v0.10 design review & Blood launch clip"
-            snippet: "The official Blood slate palette looks unreal next to Harmo Light..."
-            body: "Hey Imran,\n\nJust watched the Vulkan GPU capture of harmo-blood. The official Blood slate surface with WCAG AA crimson accents looks super crisp alongside Harmo Light.\n\nCan we record a 15-second side-by-side clip switching Light -> Dark -> Blood before tagging v0.1.0?"
+            snippet: "The official Blood slate palette looks unreal next to Harmo Light."
+            paragraphs: [
+                "Hey Imran,",
+                "Just watched the Vulkan GPU capture of harmo-blood. The official Blood slate surface with WCAG AA crimson accents looks super crisp alongside Harmo Light.",
+                "Can we record a 15-second side-by-side clip switching Light -> Dark -> Blood before tagging v0.1.0?",
+            ]
             reply_log: ""
             tag: "Launch"
             time: "10:42"
-            unread: true
+            // Open thread starts marked read so unread count matches reality
+            unread: false
             starred: true
         },
         Thread {
@@ -147,8 +157,12 @@ priv fn seed_threads() -> Vec<Thread> {
             initials: "MC"
             accent: .Blue
             subject: "Re: Blood 0.0.22 native UI feedback"
-            snippet: "Loved seeing Harmo running natively at 120fps on Wayland..."
-            body: "Hi Imran,\n\nThanks for sharing the Harmo port! Zero-alloc spring keys and strict LayoutLintConfig checks across every screen is exactly the idiom we designed pkg/ui for.\n\nHappy to feature harmo-blood in our next community showcase once v0.1.0 is tagged."
+            snippet: "Loved seeing Harmo running natively at 120fps on Wayland."
+            paragraphs: [
+                "Hi Imran,",
+                "Thanks for sharing the Harmo port! Zero-alloc spring keys and strict layout linting across every screen is exactly the idiom we designed pkg/ui for.",
+                "Happy to feature harmo-blood in our next community showcase once v0.1.0 is tagged.",
+            ]
             reply_log: ""
             tag: "Blood"
             time: "09:15"
@@ -164,12 +178,15 @@ priv fn seed_threads() -> Vec<Thread> {
             initials: "SR"
             accent: .Teal
             subject: "Typography optical alignment notes"
-            snippet: "Cap-height centering on buttons and segmented controls feels spot-on..."
-            body: "Quick note after trying the desktop build: cap-height optical centering on buttons and badges makes a huge difference on 1x displays. Zero jank when resizing the window."
+            snippet: "Cap-height centering on buttons and segmented controls feels spot-on."
+            paragraphs: [
+                "Quick note after trying the desktop build: cap-height optical centering on buttons and badges makes a huge difference on 1x displays.",
+                "Zero jank when resizing the window, and the calm hairline splits feel genuinely native.",
+            ]
             reply_log: ""
             tag: "Design"
             time: "Yesterday"
-            unread: false
+            unread: true
             starred: true
         },
         Thread {
@@ -181,8 +198,11 @@ priv fn seed_threads() -> Vec<Thread> {
             initials: "GH"
             accent: .Green
             subject: "[harmo] Release v0.9.3 published to npm"
-            snippet: "All 4 packages (@harmo-ui/css, js, react, harmo-ui) passed CI..."
-            body: "Workflow Run #248 succeeded in 1m 08s.\n\nPublished packages:\n- @harmo-ui/css@0.9.3\n- @harmo-ui/js@0.9.3\n- @harmo-ui/react@0.9.3\n- harmo-ui@0.9.3"
+            snippet: "All 4 packages (@harmo-ui/css, js, react, harmo-ui) passed CI."
+            paragraphs: [
+                "Workflow Run #248 succeeded in 1m 08s.",
+                "Published: @harmo-ui/css@0.9.3, @harmo-ui/js@0.9.3, @harmo-ui/react@0.9.3, and harmo-ui@0.9.3.",
+            ]
             reply_log: ""
             tag: "CI"
             time: "Yesterday"
@@ -198,8 +218,10 @@ priv fn seed_threads() -> Vec<Thread> {
             initials: "GW"
             accent: .Amber
             subject: "Issue #114: Analytic SDF strokes vs MSAA"
-            snippet: "Why GPU-native UI engines ship 1.6 MB binaries without Electron..."
-            body: "This week: analytic signed-distance strokes for crisp vector icons at any fractional DPI, sub-millisecond Vulkan UI pipelines, and why native toolkits are winning back desktop craft."
+            snippet: "Why GPU-native UI engines ship 1.6 MB binaries without Electron."
+            paragraphs: [
+                "This week: analytic signed-distance strokes for crisp vector icons at any fractional DPI, sub-millisecond Vulkan UI pipelines, and why native toolkits are winning back desktop craft.",
+            ]
             reply_log: ""
             tag: "Digest"
             time: "Dec 23"
@@ -215,8 +237,11 @@ priv fn seed_threads() -> Vec<Thread> {
             initials: "IH"
             accent: .Red
             subject: "Harmo v0.9.3 changelog & next milestones"
-            snippet: "Shipped @harmo-ui/js and preparing harmo-blood v0.1.0..."
-            body: "Team,\n\n@harmo-ui/js v0.9.3 is live on npm with zero-dependency interactive primitives. Next up: tagging harmo-blood v0.1.0 with three native desktop demos and refreshing harmo-ui.com."
+            snippet: "Shipped @harmo-ui/js and preparing harmo-blood v0.1.0."
+            paragraphs: [
+                "Team,",
+                "@harmo-ui/js v0.9.3 is live on npm with zero-dependency interactive primitives. Next up: tagging harmo-blood v0.1.0 with three native desktop demos.",
+            ]
             reply_log: ""
             tag: "Release"
             time: "Dec 24"
@@ -226,19 +251,19 @@ priv fn seed_threads() -> Vec<Thread> {
     ]
 }
 
-/// Constructs the initial seeded Mail client state.
+/// Constructs the initial seeded Mail state.
 pub fn Model.seed() -> Model {
     Model { threads: seed_threads() }
 }
 
-priv fn folder_title(f: Folder) -> str {
+priv fn folder_name(f: Folder) -> str {
     match f {
         .Inbox => "Inbox"
         .Starred => "Starred"
         .Snoozed => "Snoozed"
         .Sent => "Sent"
         .Archive => "Archive"
-        .Settings => "Mail preferences"
+        .Settings => "Settings"
     }
 }
 
@@ -279,409 +304,631 @@ priv fn find_selected_visible(s: Model, lower_q: str) -> Option<u64> {
     first_vis
 }
 
-priv fn draw_mailbox(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
-    let lower_q = std.text.ascii_lower_str(s.search.trim())
-    let sel_opt = find_selected_visible(s, lower_q)
-
-    let sender_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_SEMIBOLD)
-        color: .Some(t.text)
-    })
-    let subj_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_MEDIUM)
-        color: .Some(t.text)
-    })
-    let snip_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
-        color: .Some(t.text_tertiary)
-    })
-    let time_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_2XS, ui.FACE_MONO)
-        color: .Some(t.text_tertiary)
-    })
-    let body_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
-        color: .Some(t.text_secondary)
-    })
-
-    if s.folder is .Inbox && s.prefs[0] {
-        harmo.tabs(mut v, "split-tabs", SPLIT_LABELS, SPLIT_WIDTHS, s.split, t) { i => .SetSplit(i) }
+priv fn next_accent(a: harmo.Accent) -> harmo.Accent {
+    for i in 0..harmo.ALL_ACCENTS.len() {
+        if harmo.ALL_ACCENTS[i] == a {
+            return harmo.ALL_ACCENTS[(i + 1u64) % harmo.ALL_ACCENTS.len()]
+        }
     }
+    .Purple
+}
 
-    harmo.search_input(
-        mut v,
-        "mail-search",
-        harmo.SearchSpec { placeholder: "Search sender, subject, or label...", value: s.search.clone() },
-        t,
-        .ClearSearch,
-        |move txt| .SetSearch(move txt),
+priv fn join_nonempty(lines: [str]) -> str {
+    let out = ""
+    for i in 0..lines.len() {
+        let trimmed = lines[i].trim()
+        if trimmed.len() == 0u64 { continue }
+        if out.len() == 0u64 { out = trimmed.clone() }
+        else { out = "${out}\n${trimmed}" }
+    }
+    out
+}
+
+priv fn draw_rail(s: Model, mut v: ui.View<Msg>, unread_inbox: u64, t: harmo.Tokens) {
+    v.col(
+        "rail",
+        ui.Box {
+            w: .Fixed { pt: 56.0 }
+            h: .Fill
+            gap: 6.0
+            align: .Center
+            style: v.style(ui.Style {
+                bg: .Some(t.bg_secondary)
+                pad: ui.Insets.xy(8.0, 14.0)
+            })
+        },
+        |mut v| {
+            harmo.avatar(mut v, "me", harmo.AvatarSpec { initials: "IH", size: 30.0 }, t)
+            v.spacer("sp0", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
+            harmo.sidebar_item(
+                mut v,
+                "r-inbox",
+                harmo.SidebarItemSpec {
+                    label: "Inbox"
+                    icon: .Inbox
+                    badge: if unread_inbox > 0u64 { "${unread_inbox}" } else { "" }
+                    active: s.folder is .Inbox
+                    collapsed: true
+                },
+                t,
+                .SetFolder(.Inbox),
+            )
+            harmo.sidebar_item(
+                mut v,
+                "r-star",
+                harmo.SidebarItemSpec {
+                    label: "Starred"
+                    icon: .Star
+                    active: s.folder is .Starred
+                    collapsed: true
+                },
+                t,
+                .SetFolder(.Starred),
+            )
+            harmo.sidebar_item(
+                mut v,
+                "r-snooze",
+                harmo.SidebarItemSpec {
+                    label: "Snoozed"
+                    icon: .Clock
+                    active: s.folder is .Snoozed
+                    collapsed: true
+                },
+                t,
+                .SetFolder(.Snoozed),
+            )
+            harmo.sidebar_item(
+                mut v,
+                "r-sent",
+                harmo.SidebarItemSpec {
+                    label: "Sent"
+                    icon: .Send
+                    active: s.folder is .Sent
+                    collapsed: true
+                },
+                t,
+                .SetFolder(.Sent),
+            )
+            harmo.sidebar_item(
+                mut v,
+                "r-arch",
+                harmo.SidebarItemSpec {
+                    label: "Archive"
+                    icon: .Archive
+                    active: s.folder is .Archive
+                    collapsed: true
+                },
+                t,
+                .SetFolder(.Archive),
+            )
+            v.spacer("push", .Fixed { pt: 1.0 }, .Fill)
+            harmo.sidebar_item(
+                mut v,
+                "r-set",
+                harmo.SidebarItemSpec {
+                    label: "Settings"
+                    icon: .Settings
+                    active: s.folder is .Settings
+                    collapsed: true
+                },
+                t,
+                .SetFolder(.Settings),
+            )
+        },
     )
+}
 
-    let .Some(sel_ix) = sel_opt else {
-        let is_inbox = s.folder is .Inbox && s.search.len() == 0u64
-        harmo.empty_state_with_action(
-            mut v,
-            "inbox-zero",
-            harmo.EmptyStateSpec {
-                icon: if is_inbox { .Inbox } else { .Search }
-                title: if is_inbox { "You reached Inbox Zero" } else { "No messages in this view" }
-                description: if is_inbox {
-                    "Every thread in this split has been archived or snoozed. Enjoy the calm."
-                } else {
-                    "Try clearing your search or switching folders in the sidebar."
-                }
-                action_label: if is_inbox { "Restore sample mail" } else { "Clear search" }
+priv fn draw_compose_pane(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
+    let lbl_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
+        color: .Some(t.text_tertiary)
+    })
+    let borderless_in = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        border_w: 0.0
+        pad: ui.Insets.xy(0.0, 6.0)
+        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
+        color: .Some(t.text)
+        caret_ink: .Some(t.text)
+    })
+
+    v.col("compose-pane", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
+        v.row(
+            "c-bar",
+            ui.Box {
+                w: .Fill
+                h: .Fixed { pt: 48.0 }
+                gap: 8.0
+                align: .Center
+                style: v.style(ui.Style { pad: ui.Insets.xy(20.0, 0.0) })
             },
-            t,
-            if is_inbox { .RestoreSampleMail } else { .ClearSearch },
+            |mut v| {
+                v.text(
+                    "t",
+                    "New message",
+                    v.style(ui.Style { font: ui.Font.sized(harmo.FONT_BASE, ui.FACE_MEDIUM), color: .Some(t.text) }),
+                )
+                v.space()
+                harmo.button(mut v, "disc", "Discard", harmo.ButtonSpec { variant: .Tertiary, size: .Small }, t, .CloseCompose)
+                harmo.button(mut v, "send", "Send", harmo.ButtonSpec { variant: .Primary, size: .Small }, t, .SendCompose)
+            },
         )
+        harmo.divider(mut v, "cd0", t)
+
+        v.scroll(
+            "c-scroll",
+            ui.Box {
+                w: .Fill
+                h: .Fill
+                align: .Center
+                style: v.style(ui.Style { pad: ui.Insets.xy(32.0, 16.0) })
+            },
+            |mut v| {
+                v.col("c-col", ui.Box { w: .Fill, max_w: 640.0, h: .Hug, gap: 0.0 }, |mut v| {
+                    v.row("to-row", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, gap: 12.0, align: .Center }, |mut v| {
+                        v.text_box("l", "To", .Fixed { pt: 64.0 }, .Hug, lbl_st)
+                        v.field(
+                            "to",
+                            "recipient@company.com",
+                            s.compose_to,
+                            ui.FieldSpec { w: .Fill, h: .Fixed { pt: 32.0 }, style: borderless_in },
+                            |move txt| .SetComposeTo(move txt),
+                        )
+                    })
+                    if s.compose_error != "" {
+                        v.text_box(
+                            "err",
+                            s.compose_error,
+                            .Fill,
+                            .Hug,
+                            v.style(ui.Style {
+                                font: ui.Font.sized(harmo.FONT_2XS, ui.FACE_REGULAR)
+                                color: .Some(t.danger)
+                                pad: ui.Insets { left: 76.0, top: 0.0, right: 0.0, bottom: 8.0 }
+                            }),
+                        )
+                    }
+                    harmo.divider(mut v, "cd1", t)
+                    v.row("sub-row", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, gap: 12.0, align: .Center }, |mut v| {
+                        v.text_box("l", "Subject", .Fixed { pt: 64.0 }, .Hug, lbl_st)
+                        v.field(
+                            "subj",
+                            "Subject",
+                            s.compose_subject,
+                            ui.FieldSpec { w: .Fill, h: .Fixed { pt: 32.0 }, style: borderless_in },
+                            |move txt| .SetComposeSubject(move txt),
+                        )
+                    })
+                    harmo.divider(mut v, "cd2", t)
+                    v.col(
+                        "body-wrap",
+                        ui.Box {
+                            w: .Fill
+                            h: .Hug
+                            style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 18.0) })
+                        },
+                        |mut v| {
+                            harmo.text_area(
+                                mut v,
+                                "c-body",
+                                harmo.TextAreaSpec {
+                                    placeholder: "Write your message… (press Enter for a new paragraph)"
+                                    frameless: true
+                                    line_height: 26.0
+                                },
+                                s.compose_lines.view_of(),
+                                t,
+                                |i, move txt| .SetComposeLine(i, move txt),
+                                |i| .InsertComposeLine(i),
+                            )
+                        },
+                    )
+                    harmo.divider(mut v, "cd3", t)
+                    v.row(
+                        "opts-row",
+                        ui.Box {
+                            w: .Fill
+                            h: .Hug
+                            gap: 20.0
+                            align: .Center
+                            style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 14.0) })
+                        },
+                        |mut v| {
+                            v.col("o0", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                                harmo.checkbox(mut v, "cb0", harmo.CheckboxSpec { label: "Track read receipt", state: s.compose_opts[0] }, t, .ToggleComposeOpt(0u64))
+                            })
+                            v.col("o1", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                                harmo.checkbox(mut v, "cb1", harmo.CheckboxSpec { label: "Remind in 3 days", state: s.compose_opts[1] }, t, .ToggleComposeOpt(1u64))
+                            })
+                        },
+                    )
+                })
+            },
+        )
+    })
+}
+
+priv fn draw_reader_pane(s: Model, mut v: ui.View<Msg>, sel_opt: Option<u64>, t: harmo.Tokens) {
+    if s.compose_open {
+        draw_compose_pane(s, mut v, t)
+        return
+    }
+    let .Some(sel_ix) = sel_opt else {
+        v.col("empty-reader", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }, |mut v| {
+            let is_inbox = s.folder is .Inbox && s.search.len() == 0u64
+            harmo.empty_state_with_action(
+                mut v,
+                "zero",
+                harmo.EmptyStateSpec {
+                    icon: if is_inbox { .Inbox } else { .Search }
+                    title: if is_inbox { "Inbox Zero" } else { "No conversation selected" }
+                    description: if is_inbox {
+                        "Every message in this view has been archived or snoozed."
+                    } else {
+                        "Select a thread on the left or clear your search filter."
+                    }
+                    action_label: if is_inbox { "Restore sample mail" } else { "Clear search" }
+                },
+                t,
+                if is_inbox { .RestoreSampleMail } else { .ClearSearch },
+            )
+        })
         return
     }
 
     let active = s.threads[sel_ix]
-    let row_pad_y: f32 = match s.density {
-        0u64 => 6.0
-        2u64 => 14.0
-        _ => 10.0
-    }
+    let read_font = ui.Font.sized(harmo.FONT_MD, ui.FACE_USER)
+    let para_st = v.style(ui.Style { font: read_font, color: .Some(t.text) })
+    let meta_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
+        color: .Some(t.text_tertiary)
+    })
+    let sender_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_MEDIUM)
+        color: .Some(t.text)
+    })
 
-    v.row("split-pane", ui.Box { w: .Fill, h: .Fill, gap: harmo.SPACE_SM, align: .Start }, |mut v| {
-        // Left scrollable thread list
-        v.col(
-            "list-frame",
+    v.col("reader-pane", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
+        // Calm 48pt icon toolbar — neutral Delete, Star right-aligned
+        v.row(
+            "r-bar",
             ui.Box {
-                w: .Fixed { pt: 344.0 }
-                h: .Fill
-                gap: 0.0
-                style: v.style(ui.Style {
-                    bg: .Some(t.bg)
-                    border_w: 1.0
-                    border: .Some(t.border)
-                    radius: harmo.RADIUS
-                    clip_children: true
-                })
+                w: .Fill
+                h: .Fixed { pt: 48.0 }
+                gap: 4.0
+                align: .Center
+                style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
             },
             |mut v| {
-                v.scroll("threads", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
-                    let rendered: u64 = 0u64
-                    for i in 0..s.threads.len() {
-                        if !matches_thread(s.threads[i], s.folder, s.prefs[0], s.split, lower_q) { continue }
-                        let th = s.threads[i]
-                        let is_sel = th.id == active.id
-                        if rendered > 0u64 { harmo.divider(mut v, "td-${th.id}", t) }
-                        rendered += 1u64
-                        v.row_ix(
-                            th.id,
-                            ui.Box {
-                                w: .Fill
-                                h: .Hug
-                                gap: harmo.SPACE_XS
-                                align: .Start
-                                style: v.style(ui.Style {
-                                    bg: .Some(if is_sel { t.primary_tint } else { t.bg })
-                                    hover_bg: .Some(if is_sel { t.primary_tint } else { t.bg_hover })
-                                    pad: ui.Insets.xy(12.0, row_pad_y)
-                                })
-                            },
-                            |mut v| {
-                                v.on_click(.SelectThread(th.id))
-                                harmo.avatar(
-                                    mut v,
-                                    "av",
-                                    harmo.AvatarSpec {
-                                        initials: th.initials.clone()
-                                        size: 28.0
-                                        accent: .Some(th.accent)
-                                    },
-                                    t,
-                                )
-                                v.col("meta", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }, |mut v| {
-                                    v.row("top", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }, |mut v| {
-                                        if th.unread {
-                                            v.rect(
-                                                "dot",
-                                                ui.Box {
-                                                    w: .Fixed { pt: 7.0 }
-                                                    h: .Fixed { pt: 7.0 }
-                                                    style: v.style(ui.Style { bg: .Some(t.primary), corners: .Circle })
-                                                },
-                                            )
-                                        }
-                                        v.text_box("nm", th.sender_name, .Fill, .Hug, sender_st)
-                                        v.text("tm", th.time, time_st)
-                                    })
-                                    v.text_box("sb", th.subject, .Fill, .Hug, subj_st)
-                                    v.text_box("sn", th.snippet, .Fill, .Hug, snip_st)
-                                })
-                            },
-                        )
-                    }
-                })
+                if active.folder is .Archive | .Snoozed {
+                    harmo.button(mut v, "mv", "Move to Inbox", harmo.ButtonSpec { variant: .Tertiary, size: .Small }, t, .MoveSelectedToInbox)
+                } else {
+                    harmo.icon_button(
+                        mut v,
+                        "arch",
+                        harmo.IconButtonSpec { label: "Archive", icon: .Archive, size: 32.0, icon_size: 18.0, bare: true },
+                        t,
+                        .ArchiveSelected,
+                    )
+                    harmo.icon_button(
+                        mut v,
+                        "snz",
+                        harmo.IconButtonSpec { label: "Snooze", icon: .Clock, size: 32.0, icon_size: 18.0, bare: true },
+                        t,
+                        .SnoozeSelected,
+                    )
+                }
+                harmo.icon_button(
+                    mut v,
+                    "del",
+                    harmo.IconButtonSpec { label: "Delete", icon: .Trash, size: 32.0, icon_size: 18.0, bare: true },
+                    t,
+                    .DeleteSelected,
+                )
+                v.space()
+                harmo.tag(mut v, "tg", active.tag, .None, t)
+                harmo.icon_button(
+                    mut v,
+                    "star",
+                    harmo.IconButtonSpec {
+                        label: if active.starred { "Unstar" } else { "Star" }
+                        icon: if active.starred { .StarFilled } else { .Star }
+                        size: 32.0
+                        icon_size: 18.0
+                        bare: true
+                    },
+                    t,
+                    .ToggleStarSelected,
+                )
             },
         )
+        harmo.divider(mut v, "rd0", t)
 
-        // Right full thread reader & inline quick reply
-        v.col(
-            "reader-frame",
+        // Centered 640pt reading canvas with generous airy rhythm
+        v.scroll(
+            "r-scroll",
             ui.Box {
                 w: .Fill
                 h: .Fill
-                gap: 0.0
-                style: v.style(ui.Style {
-                    bg: .Some(t.bg)
-                    border_w: 1.0
-                    border: .Some(t.border)
-                    radius: harmo.RADIUS
-                    shadow_blur: 8.0
-                    shadow_dy: 4.0
-                    shadow_alpha: t.shadow_alpha_sm
-                })
+                align: .Center
+                style: v.style(ui.Style { pad: ui.Insets { left: 32.0, top: 36.0, right: 32.0, bottom: 32.0 } })
             },
             |mut v| {
-                // Reader action toolbar
-                v.row(
-                    "r-actions",
-                    ui.Box {
-                        w: .Fill
-                        h: .Hug
-                        gap: harmo.SPACE_2XS
-                        align: .Center
-                        style: v.style(ui.Style { pad: ui.Insets.xy(harmo.SPACE_SM, harmo.SPACE_XS) })
-                    },
-                    |mut v| {
-                        harmo.tag(mut v, "tg", active.tag, .Some(t.primary), t)
-                        if active.starred {
-                            harmo.badge(mut v, "st-b", "Starred", .Warning, t)
-                        }
-                        v.space()
-                        harmo.button(
-                            mut v,
-                            "star",
-                            if active.starred { "Unstar" } else { "Star" },
-                            harmo.ButtonSpec { variant: .Tertiary, size: .XSmall },
-                            t,
-                            .ToggleStarSelected,
-                        )
-                        if active.folder is .Archive | .Snoozed {
-                            harmo.button(
-                                mut v,
-                                "move-in",
-                                "Move to Inbox",
-                                harmo.ButtonSpec { variant: .Secondary, size: .XSmall },
-                                t,
-                                .MoveSelectedToInbox,
-                            )
-                        } else {
-                            harmo.button(
-                                mut v,
-                                "snooze",
-                                "Snooze",
-                                harmo.ButtonSpec { variant: .Secondary, size: .XSmall },
-                                t,
-                                .SnoozeSelected,
-                            )
-                            harmo.button(
-                                mut v,
-                                "archive",
-                                "Archive",
-                                harmo.ButtonSpec { variant: .Secondary, size: .XSmall },
-                                t,
-                                .ArchiveSelected,
-                            )
-                        }
-                        harmo.button(
-                            mut v,
-                            "del",
-                            "Delete",
-                            harmo.ButtonSpec { variant: .Secondary, size: .XSmall, destructive: true },
-                            t,
-                            .RequestDeleteSelected,
-                        )
-                    },
-                )
-                harmo.divider(mut v, "rd1", t)
-
-                // Scrollable message body
-                v.scroll(
-                    "r-body",
-                    ui.Box {
-                        w: .Fill
-                        h: .Fill
-                        gap: harmo.SPACE_SM
-                        style: v.style(ui.Style { pad: ui.Insets.all(harmo.SPACE_MD) })
-                    },
-                    |mut v| {
-                        v.text_box(
-                            "subj",
-                            active.subject,
-                            .Fill,
-                            .Hug,
-                            v.style(ui.Style {
-                                font: ui.Font.sized(harmo.FONT_LG, ui.FACE_BOLD)
-                                color: .Some(t.text)
-                            }),
-                        )
-                        v.row("from", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                v.col("r-col", ui.Box { w: .Fill, max_w: 640.0, h: .Hug, gap: 0.0 }, |mut v| {
+                    v.text_box(
+                        "subj",
+                        active.subject,
+                        .Fill,
+                        .Hug,
+                        v.style(ui.Style {
+                            font: ui.Font.sized(harmo.FONT_LG, ui.FACE_MEDIUM)
+                            color: .Some(t.text)
+                        }),
+                    )
+                    v.row(
+                        "from",
+                        ui.Box {
+                            w: .Fill
+                            h: .Hug
+                            gap: 12.0
+                            align: .Center
+                            style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 16.0, right: 0.0, bottom: 26.0 } })
+                        },
+                        |mut v| {
                             harmo.avatar(
                                 mut v,
                                 "av",
-                                harmo.AvatarSpec {
-                                    initials: active.initials.clone()
-                                    size: 36.0
-                                    accent: .Some(active.accent)
-                                },
+                                harmo.AvatarSpec { initials: active.initials.clone(), size: 34.0, accent: .Some(active.accent) },
                                 t,
                             )
                             v.col("who", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
                                 v.text("nm", active.sender_name, sender_st)
-                                v.text("em", active.sender_email, snip_st)
+                                v.text("em", active.sender_email, meta_st)
                             })
-                            v.text("tm", active.time, time_st)
-                        })
-                        harmo.divider(mut v, "rd2", t)
-                        v.text_box("content", active.body, .Fill, .Hug, body_st)
+                            v.text("tm", active.time, meta_st)
+                        },
+                    )
 
-                        if active.reply_log.len() > 0u64 {
-                            harmo.card(mut v, "reply-card", .Tinted, t) { mut v =>
-                                v.row("rh", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
-                                    harmo.avatar(mut v, "me", harmo.AvatarSpec { initials: "IH", size: 22.0 }, t)
-                                    v.text("you", "You replied", sender_st)
-                                    v.space()
-                                    harmo.status(mut v, "sent", "Delivered", .Success, false, t)
-                                })
-                                v.text_box("rtxt", active.reply_log, .Fill, .Hug, body_st)
-                            }
+                    v.col("paras", ui.Box { w: .Fill, h: .Hug, gap: 14.0 }, |mut v| {
+                        for i in 0..active.paragraphs.len() {
+                            v.text_box("p-${i}", active.paragraphs[i], .Fill, .Hug, para_st)
                         }
-                    },
-                )
+                    })
 
-                // Pinned quick-reply bar
-                harmo.divider(mut v, "rd3", t)
-                v.row(
-                    "reply-bar",
-                    ui.Box {
-                        w: .Fill
-                        h: .Hug
-                        gap: harmo.SPACE_XS
-                        align: .Center
-                        style: v.style(ui.Style { pad: ui.Insets.xy(harmo.SPACE_SM, harmo.SPACE_XS) })
-                    },
-                    |mut v| {
-                        v.col("r-in", ui.Box { w: .Fill, h: .Hug }, |mut v| {
-                            harmo.text_input(
-                                mut v,
-                                "qr",
-                                harmo.InputSpec {
-                                    placeholder: "Write a quick reply to ${active.sender_name}..."
-                                    value: s.quick_reply.clone()
-                                },
-                                t,
-                                |move txt| .SetQuickReply(move txt),
-                            )
-                        })
-                        harmo.button(
-                            mut v,
-                            "send-qr",
-                            "Reply",
-                            harmo.ButtonSpec { variant: .Primary, size: .Default, disabled: s.quick_reply.trim().len() == 0u64 },
-                            t,
-                            .SendQuickReply,
+                    if active.reply_log.len() > 0u64 {
+                        v.col(
+                            "sent-reply",
+                            ui.Box {
+                                w: .Fill
+                                h: .Hug
+                                gap: 10.0
+                                style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 26.0, right: 0.0, bottom: 0.0 } })
+                            },
+                            |mut v| {
+                                harmo.divider(mut v, "sr-d", t)
+                                v.row("sr-h", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+                                    harmo.avatar(mut v, "me", harmo.AvatarSpec { initials: "IH", size: 24.0 }, t)
+                                    v.text("you", "You", sender_st)
+                                    v.space()
+                                    harmo.status(mut v, "ok", "Sent", .Success, false, t)
+                                })
+                                v.text_box("sr-b", active.reply_log, .Fill, .Hug, para_st)
+                            },
                         )
-                    },
-                )
+                    }
+
+                    // Calm click-to-expand Quick Reply pill
+                    v.col(
+                        "qr-wrap",
+                        ui.Box {
+                            w: .Fill
+                            h: .Hug
+                            style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 32.0, right: 0.0, bottom: 0.0 } })
+                        },
+                        |mut v| {
+                            if !s.reply_open {
+                                v.row(
+                                    "qr-rest",
+                                    ui.Box {
+                                        w: .Fill
+                                        h: .Fixed { pt: 44.0 }
+                                        align: .Center
+                                        style: v.style(ui.Style {
+                                            bg: .Some(ui.Color.clear())
+                                            hover_bg: .Some(t.bg_hover)
+                                            border_w: 1.0
+                                            border: .Some(t.border)
+                                            radius: harmo.RADIUS
+                                            pad: ui.Insets.xy(14.0, 0.0)
+                                        })
+                                    },
+                                    |mut v| {
+                                        v.on_click(.OpenQuickReply)
+                                        v.text("ph", "Reply to ${active.sender_name}…", meta_st)
+                                    },
+                                )
+                            } else {
+                                v.col(
+                                    "qr-open",
+                                    ui.Box {
+                                        w: .Fill
+                                        h: .Hug
+                                        gap: 10.0
+                                        style: v.style(ui.Style {
+                                            bg: .Some(t.bg)
+                                            border_w: 1.0
+                                            border: .Some(t.primary)
+                                            radius: harmo.RADIUS
+                                            pad: ui.Insets.all(12.0)
+                                        })
+                                    },
+                                    |mut v| {
+                                        harmo.text_area(
+                                            mut v,
+                                            "qr-ed",
+                                            harmo.TextAreaSpec {
+                                                placeholder: "Reply to ${active.sender_name}…"
+                                                frameless: true
+                                                line_height: 24.0
+                                            },
+                                            s.reply_lines.view_of(),
+                                            t,
+                                            |i, move txt| .SetReplyLine(i, move txt),
+                                            |i| .InsertReplyLine(i),
+                                        )
+                                        v.row("qr-foot", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+                                            harmo.kbd(mut v, "hk", "^Enter", t)
+                                            v.space()
+                                            harmo.button(mut v, "cn", "Cancel", harmo.ButtonSpec { variant: .Tertiary, size: .Small }, t, .CloseQuickReply)
+                                            harmo.button(
+                                                mut v,
+                                                "go",
+                                                "Reply",
+                                                harmo.ButtonSpec { variant: .Primary, size: .Small, disabled: join_nonempty(s.reply_lines.view_of()).len() == 0u64 },
+                                                t,
+                                                .SendQuickReply,
+                                            )
+                                        })
+                                    },
+                                )
+                            }
+                        },
+                    )
+                })
             },
         )
     })
 }
 
-priv fn draw_settings(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
+priv fn draw_settings_view(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
     let head_st = v.style(ui.Style {
         font: ui.Font.sized(harmo.FONT_BASE, ui.FACE_MEDIUM)
         color: .Some(t.text)
     })
-    let muted_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
-        color: .Some(t.text_tertiary)
+    let sub_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
+        color: .Some(t.text_secondary)
     })
 
-    v.row("set-grid", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Start }, |mut v| {
-        v.col("s-left", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
-            harmo.card(mut v, "prefs-card", .Raised, t) { mut v =>
-                v.text("h", "Inbox workflow", head_st)
+    v.scroll(
+        "set-scroll",
+        ui.Box {
+            w: .Fill
+            h: .Fill
+            align: .Center
+            style: v.style(ui.Style { pad: ui.Insets.xy(32.0, 28.0) })
+        },
+        |mut v| {
+            v.col("set-col", ui.Box { w: .Fill, max_w: 640.0, h: .Hug, gap: harmo.SPACE_MD }, |mut v| {
+                v.text(
+                    "t",
+                    "Preferences",
+                    v.style(ui.Style { font: ui.Font.sized(harmo.FONT_LG, ui.FACE_BOLD), color: .Some(t.text) }),
+                )
                 harmo.divider(mut v, "d0", t)
-                for i in 0..4u64 {
-                    if i > 0u64 { harmo.divider(mut v, "pd-${i}", t) }
-                    harmo.setting_switch(
-                        mut v,
-                        "pf-${i}",
-                        harmo.SettingSpec {
-                            title: PREF_TITLES[i].clone()
-                            description: PREF_DESCS[i].clone()
-                            checked: s.prefs[i]
-                        },
-                        t,
-                        .TogglePref(i),
-                    )
-                }
-            }
-        })
 
-        v.col("s-right", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
-            harmo.card(mut v, "dens-card", .Raised, t) { mut v =>
+                v.col("app", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS }, |mut v| {
+                    v.text("h", "Appearance", head_st)
+                    v.row("am", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                        v.text("l", "Theme mode", sub_st)
+                        v.space()
+                        harmo.mode_picker(mut v, "mp", s.mode, t) { m => .SetMode(m) }
+                    })
+                    v.row("aa", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                        v.text("l", "Accent color", sub_st)
+                        v.space()
+                        harmo.accent_swatches(mut v, "as", s.accent, t) { a => .SetAccent(a) }
+                    })
+                })
+                harmo.divider(mut v, "d1", t)
+
+                v.col("wf", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }, |mut v| {
+                    v.text("h", "Inbox behavior", head_st)
+                    for i in 0..4u64 {
+                        if i > 0u64 { harmo.divider(mut v, "pd-${i}", t) }
+                        harmo.setting_switch(
+                            mut v,
+                            "pf-${i}",
+                            harmo.SettingSpec {
+                                title: PREF_TITLES[i].clone()
+                                description: PREF_DESCS[i].clone()
+                                checked: s.prefs[i]
+                            },
+                            t,
+                            .TogglePref(i),
+                        )
+                    }
+                })
+                harmo.divider(mut v, "d2", t)
+
                 harmo.field(
                     mut v,
-                    "d-f",
-                    harmo.FieldSpec { label: "Thread list density", description: "Controls row padding in your inbox." },
+                    "dens",
+                    harmo.FieldSpec { label: "Reading density", description: "Adjusts spacing in the inbox." },
                     t,
                 ) { mut v =>
                     harmo.radio_group(mut v, "rg", DENSITY_LABELS, s.density, t) { i => .SetDensity(i) }
                 }
-            }
-            harmo.card(mut v, "quota-card", .Tinted, t) { mut v =>
-                v.row("qh", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
-                    v.text("h", "Local cache & storage", head_st)
-                    v.space()
-                    harmo.badge(mut v, "qb", "4.2 / 15 GB", .Success, t)
+                harmo.divider(mut v, "d3", t)
+
+                v.col("quota", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, |mut v| {
+                    v.row("qh", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                        v.text("h", "Local mailbox cache", head_st)
+                        v.space()
+                        v.text("v", "4.2 / 15 GB", sub_st)
+                    })
+                    harmo.meter(mut v, "qm", harmo.MeterSpec { segments: 4u64, filled: 1u64, kind: .Success }, t)
                 })
-                harmo.meter(mut v, "qm", harmo.MeterSpec { segments: 4u64, filled: 1u64, kind: .Success }, t)
-                v.text_box("qn", "Full-text search index stays on-device with zero cloud latency.", .Fill, .Hug, muted_st)
-            }
-        })
-    })
+            })
+        },
+    )
 }
 
-/// Renders one complete frame of the Harmo Mail client.
+/// Renders one complete frame of Harmo Mail.
 pub fn draw(s: Model, mut v: ui.View<Msg>) {
     let t = harmo.Tokens.resolve(s.mode, s.accent)
     let cmd = ui.Mods { cmd: true }
+    let cmd_shift = ui.Mods { cmd: true, shift: true }
 
-    if !s.compose_open && !s.delete_dialog_open {
+    if !s.compose_open {
         v.key(.Char { ch: 't' }, cmd, .CycleMode)
-        v.key(.Char { ch: '[' }, cmd, .ToggleSidebar)
+        v.key(.Char { ch: 't' }, cmd_shift, .CycleAccent)
         v.key(.Char { ch: 'n' }, cmd, .OpenCompose)
         v.key(.Char { ch: 'e' }, cmd, .ArchiveSelected)
         v.key(.Char { ch: 'h' }, cmd, .SnoozeSelected)
+        v.key(.Char { ch: 'k' }, cmd, .ToggleSearchBar)
         v.key(.Char { ch: '1' }, cmd, .SetFolder(.Inbox))
         v.key(.Char { ch: '2' }, cmd, .SetFolder(.Starred))
         v.key(.Char { ch: '3' }, cmd, .SetFolder(.Snoozed))
         v.key(.Char { ch: '4' }, cmd, .SetFolder(.Sent))
         v.key(.Char { ch: '5' }, cmd, .SetFolder(.Archive))
+        v.key(.Char { ch: ',' }, cmd, .SetFolder(.Settings))
+    }
+    if s.reply_open {
+        v.key(.Enter, cmd, .SendQuickReply)
+        v.key(.Escape, ui.Mods {}, .CloseQuickReply)
     }
 
     let unread_inbox: u64 = 0u64
-    let starred_cnt: u64 = 0u64
-    let snoozed_cnt: u64 = 0u64
     for i in 0..s.threads.len() {
         if s.threads[i].folder is .Inbox && s.threads[i].unread { unread_inbox += 1u64 }
-        if s.threads[i].starred { starred_cnt += 1u64 }
-        if s.threads[i].folder is .Snoozed { snoozed_cnt += 1u64 }
     }
-    let muted_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
+
+    let sender_unread_font = ui.Font.sized(harmo.FONT_SM, ui.FACE_MEDIUM)
+    let sender_read_font = ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
+    let subj_font = ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
+    let snip_font = ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
+    let sender_unread_st = v.style(ui.Style { font: sender_unread_font, color: .Some(t.text) })
+    let sender_read_st = v.style(ui.Style { font: sender_read_font, color: .Some(t.text) })
+    let subj_st = v.style(ui.Style { font: subj_font, color: .Some(t.text) })
+    let snip_rest_st = v.style(ui.Style { font: snip_font, color: .Some(t.text_tertiary) })
+    let snip_sel_st = v.style(ui.Style { font: snip_font, color: .Some(t.text_secondary) })
+    let time_rest_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_2XS, ui.FACE_REGULAR)
         color: .Some(t.text_tertiary)
     })
-    let body_st = v.style(ui.Style {
-        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
+    let time_sel_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_2XS, ui.FACE_REGULAR)
         color: .Some(t.text_secondary)
     })
 
@@ -690,298 +937,162 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
             "shell",
             ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: v.style(ui.Style { bg: .Some(t.bg) }) },
             |mut v| {
-                harmo.sidebar(
-                    mut v,
-                    "sidebar",
-                    harmo.SidebarSpec {
-                        brand: "Mail"
-                        brand_mark: "M"
-                        collapsed: s.sidebar_collapsed
-                    },
-                    t,
-                    .ToggleSidebar,
-                ) { mut v =>
-                    if !s.sidebar_collapsed {
-                        harmo.button(
-                            mut v,
-                            "compose",
-                            "+ Compose",
-                            harmo.ButtonSpec { variant: .Primary, size: .Default, fill: true },
-                            t,
-                            .OpenCompose,
-                        )
-                    }
-                    harmo.sidebar_section_label(mut v, "sec-mail", "Mailboxes", s.sidebar_collapsed, t)
-                    harmo.sidebar_item(
-                        mut v,
-                        "f-inbox",
-                        harmo.SidebarItemSpec {
-                            label: "Inbox"
-                            icon: .Inbox
-                            badge: if unread_inbox > 0u64 { "${unread_inbox}" } else { "" }
-                            active: s.folder is .Inbox
-                            collapsed: s.sidebar_collapsed
-                        },
-                        t,
-                        .SetFolder(.Inbox),
-                    )
-                    harmo.sidebar_item(
-                        mut v,
-                        "f-star",
-                        harmo.SidebarItemSpec {
-                            label: "Starred"
-                            icon: .Bell
-                            badge: if starred_cnt > 0u64 { "${starred_cnt}" } else { "" }
-                            active: s.folder is .Starred
-                            collapsed: s.sidebar_collapsed
-                        },
-                        t,
-                        .SetFolder(.Starred),
-                    )
-                    harmo.sidebar_item(
-                        mut v,
-                        "f-snooze",
-                        harmo.SidebarItemSpec {
-                            label: "Snoozed"
-                            icon: .Layers
-                            badge: if snoozed_cnt > 0u64 { "${snoozed_cnt}" } else { "" }
-                            active: s.folder is .Snoozed
-                            collapsed: s.sidebar_collapsed
-                        },
-                        t,
-                        .SetFolder(.Snoozed),
-                    )
-                    harmo.sidebar_item(
-                        mut v,
-                        "f-sent",
-                        harmo.SidebarItemSpec {
-                            label: "Sent"
-                            icon: .Grid
-                            active: s.folder is .Sent
-                            collapsed: s.sidebar_collapsed
-                        },
-                        t,
-                        .SetFolder(.Sent),
-                    )
-                    harmo.sidebar_item(
-                        mut v,
-                        "f-arch",
-                        harmo.SidebarItemSpec {
-                            label: "Archive"
-                            icon: .Layers
-                            active: s.folder is .Archive
-                            collapsed: s.sidebar_collapsed
-                        },
-                        t,
-                        .SetFolder(.Archive),
-                    )
-                    harmo.sidebar_item(
-                        mut v,
-                        "f-set",
-                        harmo.SidebarItemSpec {
-                            label: "Settings"
-                            icon: .Grid
-                            active: s.folder is .Settings
-                            collapsed: s.sidebar_collapsed
-                        },
-                        t,
-                        .SetFolder(.Settings),
-                    )
-                    v.spacer("push", .Fixed { pt: 0.0 }, .Fill)
-                    if !s.sidebar_collapsed {
-                        harmo.divider(mut v, "sb-d", t)
+                // 1. 56pt Slim Icon Rail
+                draw_rail(s, mut v, unread_inbox, t)
+                v.rect("rail-rule", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(t.border) }) })
+
+                if s.folder is .Settings {
+                    draw_settings_view(s, mut v, t)
+                } else {
+                    let lower_q = std.text.ascii_lower_str(s.search.trim())
+                    let sel_opt = find_selected_visible(s, lower_q)
+
+                    // 2. 336pt Full-Bleed Thread List
+                    v.col("list-pane", ui.Box { w: .Fixed { pt: 336.0 }, h: .Fill, gap: 0.0 }, |mut v| {
+                        // 48pt List Header (or active inline Search)
                         v.row(
-                            "sb-me",
+                            "l-bar",
                             ui.Box {
                                 w: .Fill
-                                h: .Hug
-                                gap: harmo.SPACE_2XS
+                                h: .Fixed { pt: 48.0 }
+                                gap: 6.0
                                 align: .Center
-                                style: v.style(ui.Style { pad: ui.Insets.xy(4.0, 4.0) })
+                                style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
                             },
                             |mut v| {
-                                harmo.avatar(mut v, "me", harmo.AvatarSpec { initials: "IH", size: 28.0 }, t)
-                                v.col("meta", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }, |mut v| {
-                                    v.text_box(
-                                        "nm",
-                                        "Imran Hajiyev",
-                                        .Fill,
-                                        .Hug,
-                                        v.style(ui.Style { font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MEDIUM), color: .Some(t.text) }),
+                                if s.search_open || s.search.len() > 0u64 {
+                                    v.col("s-in", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                                        harmo.search_input(
+                                            mut v,
+                                            "mq",
+                                            harmo.SearchSpec { placeholder: "Search mail…", value: s.search.clone() },
+                                            t,
+                                            .ClearSearch,
+                                            |move txt| .SetSearch(move txt),
+                                        )
+                                    })
+                                } else {
+                                    v.text(
+                                        "ft",
+                                        folder_name(s.folder),
+                                        v.style(ui.Style {
+                                            font: ui.Font.sized(harmo.FONT_BASE, ui.FACE_MEDIUM)
+                                            color: .Some(t.text)
+                                        }),
                                     )
-                                    v.text_box("em", "imran@harmo-ui.com", .Fill, .Hug, muted_st)
-                                })
+                                    if s.folder is .Inbox && unread_inbox > 0u64 {
+                                        v.text("uc", "${unread_inbox}", time_sel_st)
+                                    }
+                                    v.space()
+                                    harmo.icon_button(
+                                        mut v,
+                                        "sbtn",
+                                        harmo.IconButtonSpec { label: "Search", icon: .Search, size: 30.0, icon_size: 17.0, bare: true },
+                                        t,
+                                        .ToggleSearchBar,
+                                    )
+                                    harmo.icon_button(
+                                        mut v,
+                                        "cbtn",
+                                        harmo.IconButtonSpec { label: "Compose", icon: .Compose, size: 30.0, icon_size: 18.0, bare: true },
+                                        t,
+                                        .OpenCompose,
+                                    )
+                                }
                             },
                         )
-                    }
-                }
 
-                v.col(
-                    "page",
-                    ui.Box {
-                        w: .Fill
-                        h: .Fill
-                        gap: harmo.SPACE_SM
-                        style: v.style(ui.Style { pad: ui.Insets.xy(harmo.SPACE_MD, harmo.SPACE_SM) })
-                    },
-                    |mut v| {
-                        v.row("header", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
-                            v.text(
-                                "title",
-                                folder_title(s.folder),
-                                v.style(ui.Style {
-                                    font: ui.Font.sized(harmo.FONT_LG, ui.FACE_BOLD)
-                                    color: .Some(t.text)
-                                }),
+                        // Scoped 36pt Split Inbox tabs (Inbox only!)
+                        if s.folder is .Inbox && s.prefs[0] {
+                            v.row(
+                                "sp-bar",
+                                ui.Box {
+                                    w: .Fill
+                                    h: .Fixed { pt: 36.0 }
+                                    align: .End
+                                    style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
+                                },
+                                |mut v| {
+                                    harmo.tabs(mut v, "splits", SPLIT_LABELS, SPLIT_WIDTHS, s.split, t) { i => .SetSplit(i) }
+                                },
                             )
-                            harmo.status(mut v, "imap", "Connected", .Success, true, t)
-                            v.space()
-                            harmo.accent_swatches(mut v, "accents", s.accent, t) { a => .SetAccent(a) }
-                            harmo.mode_picker(mut v, "mode", s.mode, t) { m => .SetMode(m) }
-                        })
-                        harmo.divider(mut v, "head-rule", t)
-
-                        if s.folder is .Settings {
-                            v.scroll("set-scroll", ui.Box { w: .Fill, h: .Fill, gap: harmo.SPACE_SM }, |mut v| {
-                                draw_settings(s, mut v, t)
-                            })
                         } else {
-                            v.col("box-body", ui.Box { w: .Fill, h: .Fill, gap: harmo.SPACE_SM }, |mut v| {
-                                draw_mailbox(s, mut v, t)
-                            })
+                            harmo.divider(mut v, "ld0", t)
                         }
 
-                        harmo.divider(mut v, "foot-rule", t)
-                        v.row("status-bar", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Center }, |mut v| {
-                            v.text(
-                                "meta",
-                                "HARMO MAIL · BLOOD GPU · ${s.mode.label()} / ${s.accent.label()}",
-                                v.style(ui.Style {
-                                    font: ui.Font.sized(harmo.FONT_3XS, ui.FACE_MONO)
-                                    color: .Some(t.text_tertiary)
-                                }),
-                            )
-                            v.space()
-                            v.row("hints", ui.Box { w: .Hug, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
-                                harmo.kbd(mut v, "kn", "^N", t)
-                                v.text("ln", "compose", muted_st)
-                                harmo.kbd(mut v, "ke", "^E", t)
-                                v.text("le", "archive", muted_st)
-                                harmo.kbd(mut v, "kh", "^H", t)
-                                v.text("lh", "snooze", muted_st)
-                                harmo.kbd(mut v, "kt", "^T", t)
-                                v.text("lt", "mode", muted_st)
-                            })
-                        })
-                    },
-                )
-            },
-        )
+                        // Uniform 80pt thread rows with exact text_fit truncation & AA selected contrast
+                        v.scroll("threads", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }, |mut v| {
+                            let rendered: u64 = 0u64
+                            for i in 0..s.threads.len() {
+                                if !matches_thread(s.threads[i], s.folder, s.prefs[0], s.split, lower_q) { continue }
+                                let th = s.threads[i]
+                                let is_sel = match sel_opt {
+                                    .Some(six) => s.threads[six].id == th.id && !s.compose_open
+                                    .None => false
+                                }
+                                if rendered > 0u64 { harmo.divider(mut v, "td-${th.id}", t) }
+                                rendered += 1u64
 
-        // Compose Message Right Drawer
-        harmo.drawer_with_footer(
-            mut v,
-            "compose-drawer",
-            harmo.DrawerSpec { open: s.compose_open, title: "New message", width: 460.0 },
-            t,
-            .CloseCompose,
-            |mut v| {
-                harmo.text_input(
-                    mut v,
-                    "to",
-                    harmo.InputSpec {
-                        label: "To"
-                        placeholder: "name@company.com"
-                        value: s.compose_to.clone()
-                        error: s.compose_error.clone()
-                    },
-                    t,
-                    |move txt| .SetComposeTo(move txt),
-                )
-                harmo.text_input(
-                    mut v,
-                    "subj",
-                    harmo.InputSpec {
-                        label: "Subject"
-                        placeholder: "Subject line"
-                        value: s.compose_subject.clone()
-                    },
-                    t,
-                    |move txt| .SetComposeSubject(move txt),
-                )
-                harmo.text_input(
-                    mut v,
-                    "msg",
-                    harmo.InputSpec {
-                        label: "Message"
-                        placeholder: "Write your message..."
-                        value: s.compose_body.clone()
-                        optional_label: "Plain text"
-                    },
-                    t,
-                    |move txt| .SetComposeBody(move txt),
-                )
-                harmo.divider(mut v, "cd1", t)
-                harmo.field(mut v, "opts", harmo.FieldSpec { label: "Delivery options" }, t) { mut v =>
-                    harmo.checkbox(
-                        mut v,
-                        "o0",
-                        harmo.CheckboxSpec { label: "Track read receipt", state: s.compose_opts[0] },
-                        t,
-                        .ToggleComposeOpt(0u64),
-                    )
-                    harmo.checkbox(
-                        mut v,
-                        "o1",
-                        harmo.CheckboxSpec { label: "Remind me if no reply in 3 days", state: s.compose_opts[1] },
-                        t,
-                        .ToggleComposeOpt(1u64),
-                    )
+                                let fit_sender = harmo.text_fit(
+                                    mut v,
+                                    th.sender_name,
+                                    if th.unread { sender_unread_font } else { sender_read_font },
+                                    216.0,
+                                )
+                                let fit_subj = harmo.text_fit(mut v, th.subject, subj_font, 286.0)
+                                let fit_snip = harmo.text_fit(mut v, th.snippet, snip_font, 286.0)
+
+                                v.row_ix(
+                                    th.id,
+                                    ui.Box {
+                                        w: .Fill
+                                        h: .Fixed { pt: 80.0 }
+                                        gap: 0.0
+                                        align: .Center
+                                        style: v.style(ui.Style {
+                                            bg: .Some(if is_sel { t.primary_tint } else { t.bg })
+                                            hover_bg: .Some(if is_sel { t.primary_tint } else { t.bg_hover })
+                                            pad: ui.Insets { left: 10.0, top: 0.0, right: 16.0, bottom: 0.0 }
+                                        })
+                                    },
+                                    |mut v| {
+                                        v.on_click(.SelectThread(th.id))
+                                        // 18pt left unread gutter
+                                        v.col("ug", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fill, justify: .Start, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 18.0, right: 0.0, bottom: 0.0 } }) }, |mut v| {
+                                            v.decorative()
+                                            if th.unread {
+                                                v.rect(
+                                                    "dot",
+                                                    ui.Box {
+                                                        w: .Fixed { pt: 7.0 }
+                                                        h: .Fixed { pt: 7.0 }
+                                                        style: v.style(ui.Style { bg: .Some(t.primary), corners: .Circle })
+                                                    },
+                                                )
+                                            }
+                                        })
+                                        v.col("lines", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }, |mut v| {
+                                            v.row("l1", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }, |mut v| {
+                                                v.text("s", fit_sender, if th.unread { sender_unread_st } else { sender_read_st })
+                                                v.space()
+                                                v.text("tm", th.time, if is_sel { time_sel_st } else { time_rest_st })
+                                            })
+                                            v.text("l2", fit_subj, subj_st)
+                                            v.text("l3", fit_snip, if is_sel { snip_sel_st } else { snip_rest_st })
+                                        })
+                                    },
+                                )
+                            }
+                        })
+                    })
+
+                    v.rect("list-rule", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(t.border) }) })
+
+                    // 3. Full-Bleed Airy Reader / In-Pane Compose
+                    draw_reader_pane(s, mut v, sel_opt, t)
                 }
             },
-            |mut v| {
-                harmo.button(mut v, "disc", "Discard", harmo.ButtonSpec { variant: .Secondary }, t, .CloseCompose)
-                harmo.button(mut v, "send", "Send message", harmo.ButtonSpec { variant: .Primary }, t, .SendCompose)
-            },
         )
-
-        // Delete Confirmation Dialog
-        harmo.dialog(
-            mut v,
-            "del-dialog",
-            harmo.DialogSpec { open: s.delete_dialog_open, title: "Delete conversation?" },
-            t,
-            .CloseDialog,
-        ) { mut v =>
-            v.text_box(
-                "desc",
-                "This thread will be permanently removed from your local mailbox.",
-                .Fill,
-                .Hug,
-                body_st,
-            )
-            v.row(
-                "foot",
-                ui.Box {
-                    w: .Fill
-                    h: .Hug
-                    gap: harmo.SPACE_XS
-                    justify: .End
-                    style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } })
-                },
-                |mut v| {
-                    harmo.button(mut v, "cancel", "Cancel", harmo.ButtonSpec { variant: .Secondary }, t, .CloseDialog)
-                    harmo.button(
-                        mut v,
-                        "confirm",
-                        "Delete thread",
-                        harmo.ButtonSpec { variant: .Primary, destructive: true },
-                        t,
-                        .ConfirmDelete,
-                    )
-                },
-            )
-        }
 
         harmo.toaster(
             mut v,
@@ -1032,7 +1143,15 @@ priv fn toggle_check(c: harmo.CheckState) -> harmo.CheckState {
     }
 }
 
-/// Pure Elm-style state reducer for the Harmo Mail client.
+priv fn select_first_visible(mut s: Model) {
+    let lower_q = std.text.ascii_lower_str(s.search.trim())
+    if find_selected_visible(s, lower_q) is .Some(ix) {
+        s.selected_id = s.threads[ix].id
+        s.threads[ix].unread = false
+    }
+}
+
+/// Pure Elm-style state reducer for Harmo Mail.
 pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
         .Noop => {}
@@ -1041,32 +1160,41 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             let next = s.mode.next()
             apply_mode(mut s, next)
         }
+        .CycleAccent => {
+            s.accent = next_accent(s.accent)
+            s.user_picked_accent = true
+        }
         .SetAccent(a) => {
             s.accent = a
             s.user_picked_accent = true
         }
         .SetFolder(f) => {
             s.folder = f
-            let lower_q = std.text.ascii_lower_str(s.search.trim())
-            if find_selected_visible(s, lower_q) is .Some(ix) {
-                s.selected_id = s.threads[ix].id
-            }
+            s.compose_open = false
+            s.reply_open = false
+            select_first_visible(mut s)
         }
         .SetSplit(i) => {
             s.split = i
-            let lower_q = std.text.ascii_lower_str(s.search.trim())
-            if find_selected_visible(s, lower_q) is .Some(ix) {
-                s.selected_id = s.threads[ix].id
-            }
+            s.reply_open = false
+            select_first_visible(mut s)
         }
-        .ToggleSidebar => s.sidebar_collapsed = !s.sidebar_collapsed
+        .ToggleSearchBar => {
+            s.search_open = !s.search_open
+            if !s.search_open { s.search = "" }
+        }
         .SetSearch(q) => s.search = move q
-        .ClearSearch => s.search = ""
+        .ClearSearch => {
+            s.search = ""
+            s.search_open = false
+        }
         .SelectThread(id) => {
             s.selected_id = id
-            for i in 0..s.threads.len() {
-                if s.threads[i].id == id {
-                    s.threads[i].unread = false
+            s.compose_open = false
+            s.reply_open = false
+            for th in mut s.threads {
+                if th.id == id {
+                    th.unread = false
                     break
                 }
             }
@@ -1075,8 +1203,6 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             let lower_q = std.text.ascii_lower_str(s.search.trim())
             if find_selected_visible(s, lower_q) is .Some(ix) {
                 s.threads[ix].starred = !s.threads[ix].starred
-                let st = s.threads[ix].starred
-                push_toast(mut s, mut cmds, .Info, if st { "Starred" } else { "Unstarred" }, s.threads[ix].subject.clone())
             }
         }
         .ArchiveSelected => {
@@ -1086,11 +1212,8 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 let subj = s.threads[ix].subject.clone()
                 s.threads[ix].folder = .Archive
                 s.threads[ix].unread = false
-                if s.prefs[3] {
-                    if find_selected_visible(s, lower_q) is .Some(next_ix) {
-                        s.selected_id = s.threads[next_ix].id
-                    }
-                }
+                s.reply_open = false
+                if s.prefs[3] { select_first_visible(mut s) }
                 push_toast(mut s, mut cmds, .Success, "Archived", subj)
             }
         }
@@ -1101,11 +1224,8 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 let subj = s.threads[ix].subject.clone()
                 s.threads[ix].folder = .Snoozed
                 s.threads[ix].unread = false
-                if s.prefs[3] {
-                    if find_selected_visible(s, lower_q) is .Some(next_ix) {
-                        s.selected_id = s.threads[next_ix].id
-                    }
-                }
+                s.reply_open = false
+                if s.prefs[3] { select_first_visible(mut s) }
                 push_toast(mut s, mut cmds, .Info, "Snoozed until tomorrow 9:00 AM", subj)
             }
         }
@@ -1117,39 +1237,55 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 push_toast(mut s, mut cmds, .Success, "Moved to Inbox", subj)
             }
         }
-        .RequestDeleteSelected => {
-            let lower_q = std.text.ascii_lower_str(s.search.trim())
-            if find_selected_visible(s, lower_q) is .Some(_) {
-                s.delete_dialog_open = true
-            }
-        }
-        .CloseDialog => s.delete_dialog_open = false
-        .ConfirmDelete => {
-            if !s.delete_dialog_open { return move cmds }
-            s.delete_dialog_open = false
+        .DeleteSelected => {
             let lower_q = std.text.ascii_lower_str(s.search.trim())
             if find_selected_visible(s, lower_q) is .Some(ix) {
                 let subj = s.threads[ix].subject.clone()
-                let _ = s.threads.try_remove(ix)
-                if find_selected_visible(s, lower_q) is .Some(next_ix) {
-                    s.selected_id = s.threads[next_ix].id
-                }
-                push_toast(mut s, mut cmds, .Warning, "Thread deleted", subj)
+                let removed = s.threads.try_remove(ix)
+                s.last_deleted = move removed
+                s.reply_open = false
+                select_first_visible(mut s)
+                push_toast(mut s, mut cmds, .Info, "Conversation deleted", subj)
             }
         }
-        .SetQuickReply(txt) => s.quick_reply = move txt
+        .UndoLastDelete => {
+            let prev = std.mem.replace(mut s.last_deleted, .None)
+            if prev is .Some(th) {
+                let id = th.id
+                s.threads.push(move th)
+                s.selected_id = id
+            }
+        }
+        .OpenQuickReply => {
+            s.reply_open = true
+            if s.reply_lines.len() == 0u64 { s.reply_lines = ["", ""] }
+        }
+        .CloseQuickReply => s.reply_open = false
+        .SetReplyLine(i, txt) => {
+            if i < s.reply_lines.len() { s.reply_lines[i] = move txt }
+        }
+        .InsertReplyLine(idx) => {
+            let next: Vec<str> = []
+            for i in 0..s.reply_lines.len() {
+                next.push(s.reply_lines[i].clone())
+                if i == idx { next.push("") }
+            }
+            s.reply_lines = move next
+        }
         .SendQuickReply => {
-            let txt = s.quick_reply.trim()
-            if txt.len() == 0u64 { return move cmds }
+            let body = join_nonempty(s.reply_lines.view_of())
+            if body.len() == 0u64 { return move cmds }
             let lower_q = std.text.ascii_lower_str(s.search.trim())
             if find_selected_visible(s, lower_q) is .Some(ix) {
-                s.threads[ix].reply_log = txt.clone()
-                s.quick_reply = ""
+                s.threads[ix].reply_log = move body
+                s.reply_lines = ["", ""]
+                s.reply_open = false
                 let who = s.threads[ix].sender_name.clone()
                 push_toast(mut s, mut cmds, .Success, "Reply sent", "Delivered to ${who}.")
             }
         }
         .OpenCompose => {
+            if s.folder is .Settings { s.folder = .Inbox }
             s.compose_open = true
             s.compose_error = ""
         }
@@ -1162,7 +1298,17 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.compose_to.contains("@") { s.compose_error = "" }
         }
         .SetComposeSubject(txt) => s.compose_subject = move txt
-        .SetComposeBody(txt) => s.compose_body = move txt
+        .SetComposeLine(i, txt) => {
+            if i < s.compose_lines.len() { s.compose_lines[i] = move txt }
+        }
+        .InsertComposeLine(idx) => {
+            let next: Vec<str> = []
+            for i in 0..s.compose_lines.len() {
+                next.push(s.compose_lines[i].clone())
+                if i == idx { next.push("") }
+            }
+            s.compose_lines = move next
+        }
         .ToggleComposeOpt(i) => {
             if i < 2u64 { s.compose_opts[i] = toggle_check(s.compose_opts[i]) }
         }
@@ -1174,7 +1320,13 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 return move cmds
             }
             let subj = if s.compose_subject.trim().len() > 0u64 { s.compose_subject.trim() } else { "(No subject)" }
-            let body = if s.compose_body.trim().len() > 0u64 { s.compose_body.trim() } else { "Sent from Harmo Mail." }
+            let paras: Vec<str> = []
+            for i in 0..s.compose_lines.len() {
+                let ln = s.compose_lines[i].trim()
+                if ln.len() > 0u64 { paras.push(ln.clone()) }
+            }
+            if paras.len() == 0u64 { paras.push("Sent from Harmo Mail.") }
+            let snip = paras[0].clone()
             let id = s.next_id
             s.next_id += 1u64
             s.threads.push(Thread {
@@ -1186,8 +1338,8 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 initials: "IH"
                 accent: s.accent
                 subject: subj.clone()
-                snippet: body.clone()
-                body: body.clone()
+                snippet: move snip
+                paragraphs: move paras
                 reply_log: ""
                 tag: "Sent"
                 time: "Now"
@@ -1197,7 +1349,7 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             s.compose_open = false
             s.compose_to = ""
             s.compose_subject = ""
-            s.compose_body = ""
+            s.compose_lines = ["", "", ""]
             s.compose_error = ""
             push_toast(mut s, mut cmds, .Success, "Message sent", "Sent to ${to}.")
         }
@@ -1205,6 +1357,7 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             s.threads = seed_threads()
             s.selected_id = 1u64
             s.search = ""
+            s.search_open = false
             push_toast(mut s, mut cmds, .Info, "Inbox restored", "Loaded sample threads.")
         }
         .TogglePref(i) => {

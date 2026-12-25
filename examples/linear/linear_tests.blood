@@ -1,81 +1,72 @@
-// Integration and strict layout-lint tests for the Harmo Linear desktop demo.
+// Integration and strict layout-lint tests (1240x800 and 960x580) for Harmo Linear.
 namespace harmo.linear
 
-test "linear demo creates, edits, archives issues and triages inbox down to zero" {
+test "linear demo opens issue inline, edits properties immediately, opens issue from inbox, and creates via drawer" {
     let m = Model.seed()
     assert m.issues.len() == 6u64
-    assert m.inbox.len() == 4u64
-
+    assert m.group_collapsed[3]
     let cmds = ui.Cmds.new<Msg>()
-    // Create issue validation + save
+
+    // Opening issue renders inline detail view (not modal drawer!) and applies property changes immediately
+    cmds = on(mut m, .OpenIssue(1u64), move cmds)
+    assert m.open_issue_id == .Some(1u64) && !m.drawer_open
+    cmds = on(mut m, .TogglePropPicker(.Status), move cmds)
+    cmds = on(mut m, .SetIssueStatus(.Done), move cmds)
+    assert m.issues[0].status is .Done && m.open_prop is .None
+
+    // Clicking an Inbox item marks it read AND opens its linked issue
+    cmds = on(mut m, .SetPage(.Inbox), move cmds)
+    cmds = on(mut m, .OpenInboxItem(2u64), move cmds)
+    assert !m.inbox[1].unread && m.open_issue_id == .Some(3u64)
+
+    // Create new issue via Drawer (validation + append)
     cmds = on(mut m, .OpenCreateDrawer, move cmds)
-    cmds = on(mut m, .SaveDraft, move cmds)
+    cmds = on(mut m, .CreateIssue, move cmds)
     assert m.drawer_open && m.draft_error != ""
     cmds = on(mut m, .SetDraftTitle("Support Wayland IME preedit underline"), move cmds)
-    cmds = on(mut m, .SetDraftPriority(3u64), move cmds)
-    cmds = on(mut m, .SaveDraft, move cmds)
-    assert !m.drawer_open && m.issues.len() == 7u64 && m.toasts.len() == 1u64
-
-    // Edit existing issue + toggle sub-task
-    cmds = on(mut m, .OpenEditDrawer(1u64), move cmds)
-    assert m.drawer_open && m.editing_id == 1u64
-    cmds = on(mut m, .ToggleDraftSubtask(2u64), move cmds)
-    cmds = on(mut m, .SetDraftStatus(3u64), move cmds)
-    cmds = on(mut m, .SaveDraft, move cmds)
-    assert m.issues[0].status is .Done
-
-    // Archive completed issues via confirmation dialog
-    cmds = on(mut m, .RequestArchiveDone, move cmds)
-    cmds = on(mut m, .ConfirmDialog, move cmds)
-    assert m.issues.len() == 4u64
-
-    // Triage inbox to Inbox Zero
-    cmds = on(mut m, .MarkInboxDone(1u64), move cmds)
-    cmds = on(mut m, .MarkInboxDone(2u64), move cmds)
-    cmds = on(mut m, .SnoozeInbox(3u64), move cmds)
-    cmds = on(mut m, .MarkInboxDone(4u64), move cmds)
-    assert m.inbox.len() == 0u64
+    cmds = on(mut m, .CreateIssue, move cmds)
+    assert !m.drawer_open && m.issues.len() == 7u64
     let _ = move cmds
 }
 
-test "linear demo passes strict layout lint across all 4 pages, 3 modes, and open overlays" {
+test "linear demo passes strict layout lint at 1240x800 and 960x580 across views, detail, and overlays" {
+    let sizes: [(f32, f32); 2] = [(1240.0, 800.0), (960.0, 580.0)]
     let pages: [Page; 4] = [.Issues, .Inbox, .Cycle, .Settings]
-    for mode in harmo.ALL_MODES {
-        for page in pages {
-            let win_theme: ui.tokens.Theme = if mode.is_dark() { .Dark } else { .Light }
-            let sh = ui.Window.headless(win_theme)
-            let m = Model {
-                mode
-                accent: if mode is .Blood { .Red } else { .Purple }
-                page
-                issues: seed_issues()
-                inbox: seed_inbox()
+    for sz in sizes {
+        for mode in harmo.ALL_MODES {
+            for page in pages {
+                let win_theme: ui.tokens.Theme = if mode.is_dark() { .Dark } else { .Light }
+                let sh = ui.Window.headless(win_theme)
+                let m = Model.seed()
+                m.mode = mode
+                m.accent = if mode is .Blood { .Red } else { .Purple }
+                m.page = page
+                let scene = ui.Scene.open<Msg>(256u64, sz.0, sz.1)
+                let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+                let findings = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+                let rep = "${mode.label()}/${page} ${sz.0}x${sz.1} findings=${findings.len()}"
+                for i in 0..findings.len() {
+                    rep = "${rep} | ${findings[i].node}: ${findings[i].rule}: ${findings[i].detail}"
+                }
+                assert rep == "${mode.label()}/${page} ${sz.0}x${sz.1} findings=0"
             }
-            let scene = ui.Scene.open<Msg>(256u64, 1240.0, 800.0)
-            let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
-            let findings = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
-            let report = "${mode.label()}/${page} findings=${findings.len()}"
-            for i in 0..findings.len() {
-                report = "${report} | ${findings[i].node}: ${findings[i].rule}: ${findings[i].detail}"
-            }
-            assert report == "${mode.label()}/${page} findings=0"
         }
     }
 
-    // Open Issue Editor Drawer + Delete Confirm Dialog strict lint check
+    // Inline Issue Detail (with expanded Status picker) + Create Drawer strict lint
     let sh = ui.Window.headless(.Dark)
     let scene = ui.Scene.open<Msg>(256u64, 1240.0, 800.0)
     let m = Model.seed()
     let cmds = ui.Cmds.new<Msg>()
-    cmds = on(mut m, .OpenEditDrawer(1u64), move cmds)
-    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
-    scene.input_with(mut m, .Tick { now_ns: 600_000_000u64 }, draw, on)
+    cmds = on(mut m, .OpenIssue(1u64), move cmds)
+    cmds = on(mut m, .TogglePropPicker(.Status), move cmds)
     let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
     assert ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict()).len() == 0u64
 
-    cmds = on(mut m, .RequestDeleteDraft, move cmds)
+    cmds = on(mut m, .CloseIssue, move cmds)
+    cmds = on(mut m, .OpenCreateDrawer, move cmds)
     let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
-    scene.input_with(mut m, .Tick { now_ns: 1_200_000_000u64 }, draw, on)
+    scene.input_with(mut m, .Tick { now_ns: 600_000_000u64 }, draw, on)
     let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
     assert ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict()).len() == 0u64
     let _ = move cmds

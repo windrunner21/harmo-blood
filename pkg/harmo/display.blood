@@ -274,6 +274,48 @@ pub fn table_header<Msg>(
     )
 }
 
+/// Optically vertically centers a single cell inside `harmo.table_row` (Blood's `grid`
+/// stretches cells vertically and ignores `Box.align` on grid rows).
+@inline
+pub fn table_cell<Msg>(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fill, h: .Fill, justify: .Center }, |mut v| {
+        body(mut v)
+    })
+}
+
+/// Fits a single-line UTF-8 string cleanly within `max_w` logical points using Blood's cached
+/// text measurement and UTF-8 cluster snapping, appending `"…"` when trimmed.
+pub fn text_fit<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, max_w: f32) -> str {
+    if text.len() == 0u64 || !(max_w > 0.0) { return text.clone() }
+    if v.measure_text(text, font) <= max_w { return text.clone() }
+    let ell = "…"
+    let ell_w = v.measure_text(ell, font)
+    let avail = ui.nonneg_f32(max_w - ell_w)
+    if avail <= 0.0 { return ell }
+    let raw = std.bytes.of_str(text)
+    let bytes = raw.view_of()
+    let total = bytes.len()
+    let lo: u64 = 0u64
+    let hi: u64 = total
+    loop {
+        if lo + 1u64 >= hi { break }
+        let raw_mid = lo + (hi - lo) / 2u64
+        let mid = ui.snap_utf8_cluster(bytes, 0u64, total, raw_mid)
+        if mid <= lo {
+            mid = ui.next_utf8_cluster(bytes, lo, hi)
+        }
+        if mid >= hi { break }
+        if v.measure_bytes(bytes[0..mid], font) <= avail {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    let cut = ui.snap_utf8_cluster(bytes, 0u64, total, lo)
+    let prefix = std.text.from_utf8_lossy(bytes[0..cut]).trim()
+    "${prefix}…"
+}
+
 /// Configuration for `harmo.table_row`.
 @derive(Copy)
 pub struct TableRowSpec {

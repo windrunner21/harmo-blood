@@ -1,14 +1,19 @@
-// Native desktop GPU entry point for the Harmo Superhuman-style Mail Client demo.
+// Native desktop GPU entry point for Harmo Mail — Superhuman-style Email Client.
 namespace harmo.mail
 
-/// Opens the native Vulkan/Metal/D3D12 desktop window hosting the Superhuman-style mail client.
+/// Opens the native Vulkan/Metal/D3D12 desktop window hosting Harmo Mail.
 pub fn main() -> u8 {
     provide { ui.WindowHost } {
         harmo.run_with(
-            "Harmo Mail — Native Desktop Client (Blood GPU)",
+            "Mail — Native Desktop Client",
             1240.0,
             800.0,
-            harmo.RunOptions { mode: .Light, min_w: 860.0, min_h: 560.0 },
+            harmo.RunOptions {
+                mode: .Light
+                min_w: 900.0
+                min_h: 580.0
+                reading_font: "Noto Sans"
+            },
             Model.seed(),
             |s| s.mode,
             draw,

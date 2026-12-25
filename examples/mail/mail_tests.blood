@@ -1,15 +1,16 @@
-// Integration and strict layout-lint tests for the Harmo Mail client demo.
+// Integration and strict layout-lint tests (1240x800 and 900x580) for Harmo Mail.
 namespace harmo.mail
 
-test "mail demo archives to inbox zero, sends quick reply, and validates compose drawer" {
+test "mail demo opens first thread read, archives to inbox zero, expands quick reply, and composes in-pane" {
     let m = Model.seed()
+    assert !m.threads[0].unread
     let cmds = ui.Cmds.new<Msg>()
 
-    // Send quick reply on active thread
-    cmds = on(mut m, .SetQuickReply("Sounds good, recording the clip today!"), move cmds)
+    // Expand quick reply and send
+    cmds = on(mut m, .OpenQuickReply, move cmds)
+    cmds = on(mut m, .SetReplyLine(0u64, "Recording the Blood demo clip today!"), move cmds)
     cmds = on(mut m, .SendQuickReply, move cmds)
-    assert m.threads[0].reply_log == "Sounds good, recording the clip today!"
-    assert m.quick_reply == ""
+    assert !m.reply_open && m.threads[0].reply_log == "Recording the Blood demo clip today!"
 
     // Archive all 3 Primary threads -> Inbox Zero
     cmds = on(mut m, .ArchiveSelected, move cmds)
@@ -17,49 +18,54 @@ test "mail demo archives to inbox zero, sends quick reply, and validates compose
     cmds = on(mut m, .ArchiveSelected, move cmds)
     assert find_selected_visible(m, "") is .None
 
-    // Compose validation + send into Sent folder
+    // In-pane Compose validation + multi-line send into Sent
     cmds = on(mut m, .OpenCompose, move cmds)
-    cmds = on(mut m, .SetComposeTo("invalid-email"), move cmds)
+    cmds = on(mut m, .SetComposeTo("bad-address"), move cmds)
     cmds = on(mut m, .SendCompose, move cmds)
     assert m.compose_open && m.compose_error != ""
     cmds = on(mut m, .SetComposeTo("team@harmo-ui.com"), move cmds)
     cmds = on(mut m, .SetComposeSubject("Ship v0.1.0"), move cmds)
+    cmds = on(mut m, .SetComposeLine(0u64, "First paragraph."), move cmds)
+    cmds = on(mut m, .SetComposeLine(1u64, "Second paragraph."), move cmds)
     cmds = on(mut m, .SendCompose, move cmds)
     assert !m.compose_open && m.threads.len() == 7u64
     let _ = move cmds
 }
 
-test "mail demo passes strict layout lint across all folders, 3 modes, and overlays" {
-    let folders: [Folder; 4] = [.Inbox, .Starred, .Sent, .Settings]
-    for mode in harmo.ALL_MODES {
-        for folder in folders {
+test "mail demo passes strict layout lint at 1240x800 and 900x580 across folders, compose, and modes" {
+    let sizes: [(f32, f32); 2] = [(1240.0, 800.0), (900.0, 580.0)]
+    for sz in sizes {
+        for mode in harmo.ALL_MODES {
             let win_theme: ui.tokens.Theme = if mode.is_dark() { .Dark } else { .Light }
             let sh = ui.Window.headless(win_theme)
-            let m = Model {
-                mode
-                accent: if mode is .Blood { .Red } else { .Purple }
-                folder
-                threads: seed_threads()
-            }
-            let scene = ui.Scene.open<Msg>(256u64, 1240.0, 800.0)
+            let m = Model.seed()
+            m.mode = mode
+            m.accent = if mode is .Blood { .Red } else { .Purple }
+            let scene = ui.Scene.open<Msg>(256u64, sz.0, sz.1)
             let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
             let findings = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
-            let report = "${mode.label()}/${folder} findings=${findings.len()}"
+            let rep = "${mode.label()} ${sz.0}x${sz.1} findings=${findings.len()}"
             for i in 0..findings.len() {
-                report = "${report} | ${findings[i].node}: ${findings[i].rule}: ${findings[i].detail}"
+                rep = "${rep} | ${findings[i].node}: ${findings[i].rule}: ${findings[i].detail}"
             }
-            assert report == "${mode.label()}/${folder} findings=0"
+            assert rep == "${mode.label()} ${sz.0}x${sz.1} findings=0"
         }
     }
 
-    // Open Compose Drawer strict lint check
+    // In-pane Compose + Settings + Expanded Quick Reply strict lint
     let sh = ui.Window.headless(.Light)
     let scene = ui.Scene.open<Msg>(256u64, 1240.0, 800.0)
     let m = Model.seed()
     let cmds = ui.Cmds.new<Msg>()
+    cmds = on(mut m, .OpenQuickReply, move cmds)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    assert ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict()).len() == 0u64
+
     cmds = on(mut m, .OpenCompose, move cmds)
     let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
-    scene.input_with(mut m, .Tick { now_ns: 600_000_000u64 }, draw, on)
+    assert ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict()).len() == 0u64
+
+    cmds = on(mut m, .SetFolder(.Settings), move cmds)
     let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
     assert ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict()).len() == 0u64
     let _ = move cmds

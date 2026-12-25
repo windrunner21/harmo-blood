@@ -10,6 +10,7 @@ pub enum Icon {
     Close
     Check
     Minus
+    Plus
     Search
     ChevronsLeft
     ChevronsRight
@@ -17,6 +18,15 @@ pub enum Icon {
     Inbox
     Layers
     Bell
+    Star
+    StarFilled
+    Archive
+    Clock
+    Send
+    Trash
+    Settings
+    Terminal
+    Compose
     StatusSuccess
     StatusError
     StatusWarning
@@ -48,6 +58,29 @@ priv fn stroke_box(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, k: 
     c.line(e, a, st)
 }
 
+priv fn stroke_star(mut c: ui.canvas.Ctx, k: f32, st: ui.canvas.StrokeStyle) {
+    let p0 = pt(10.0, 2.8, k)
+    let p1 = pt(12.2, 7.3, k)
+    let p2 = pt(17.1, 8.0, k)
+    let p3 = pt(13.6, 11.4, k)
+    let p4 = pt(14.4, 16.3, k)
+    let p5 = pt(10.0, 14.0, k)
+    let p6 = pt(5.6, 16.3, k)
+    let p7 = pt(6.4, 11.4, k)
+    let p8 = pt(2.9, 8.0, k)
+    let p9 = pt(7.8, 7.3, k)
+    c.line(p0, p1, st)
+    c.line(p1, p2, st)
+    c.line(p2, p3, st)
+    c.line(p3, p4, st)
+    c.line(p4, p5, st)
+    c.line(p5, p6, st)
+    c.line(p6, p7, st)
+    c.line(p7, p8, st)
+    c.line(p8, p9, st)
+    c.line(p9, p0, st)
+}
+
 priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
     let k: f32 = size / 20.0
     let raw_w: f32 = 1.65 * k
@@ -63,7 +96,6 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             c.line(pt(15.0, 5.0, k), pt(5.0, 15.0, k), st)
         }
         .Check => {
-            // Exact Harmo checkbox.scss checkmark proportion (2px stroke on 14x14 -> ~2.0*k)
             let chk_w: f32 = if 2.15 * k < 1.6 { 1.6 } else { 2.15 * k }
             let bold_st = ui.canvas.StrokeStyle { width: chk_w, ink, caps: ui.CAP_ROUND }
             c.line(pt(4.2, 10.4, k), pt(8.2, 14.4, k), bold_st)
@@ -73,6 +105,10 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             let dash_w: f32 = if 2.15 * k < 1.6 { 1.6 } else { 2.15 * k }
             let bold_st = ui.canvas.StrokeStyle { width: dash_w, ink, caps: ui.CAP_ROUND }
             c.line(pt(5.0, 10.0, k), pt(15.0, 10.0, k), bold_st)
+        }
+        .Plus => {
+            c.line(pt(10.0, 4.4, k), pt(10.0, 15.6, k), st)
+            c.line(pt(4.4, 10.0, k), pt(15.6, 10.0, k), st)
         }
         .Search => {
             c.arc(pt(8.8, 8.8, k), 5.3 * k, 0.0, ui.motion.TAU, st)
@@ -97,22 +133,15 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             stroke_box(mut c, 11.4, 11.4, 16.8, 16.8, k, st)
         }
         .Inbox => {
-            // Minimalist chat / conversation bubble
-            c.line(pt(4.8, 3.6, k), pt(15.2, 3.6, k), st)
-            c.quad_bezier(pt(15.2, 3.6, k), pt(17.0, 3.6, k), pt(17.0, 5.4, k), st)
-            c.line(pt(17.0, 5.4, k), pt(17.0, 12.6, k), st)
-            c.quad_bezier(pt(17.0, 12.6, k), pt(17.0, 14.4, k), pt(15.2, 14.4, k), st)
-            c.line(pt(15.2, 14.4, k), pt(8.2, 14.4, k), st)
-            c.line(pt(8.2, 14.4, k), pt(4.6, 17.2, k), st)
-            c.line(pt(4.6, 17.2, k), pt(4.6, 14.4, k), st)
-            c.quad_bezier(pt(4.6, 14.4, k), pt(3.0, 14.4, k), pt(3.0, 12.6, k), st)
-            c.line(pt(3.0, 12.6, k), pt(3.0, 5.4, k), st)
-            c.quad_bezier(pt(3.0, 5.4, k), pt(3.0, 3.6, k), pt(4.8, 3.6, k), st)
-            c.line(pt(6.4, 7.6, k), pt(13.6, 7.6, k), st)
-            c.line(pt(6.4, 10.8, k), pt(11.4, 10.8, k), st)
+            // Clean mail / tray outline
+            stroke_box(mut c, 2.8, 4.2, 17.2, 15.8, k, st)
+            c.line(pt(2.8, 11.4, k), pt(7.0, 11.4, k), st)
+            c.line(pt(7.0, 11.4, k), pt(8.4, 13.2, k), st)
+            c.line(pt(8.4, 13.2, k), pt(11.6, 13.2, k), st)
+            c.line(pt(11.6, 13.2, k), pt(13.0, 11.4, k), st)
+            c.line(pt(13.0, 11.4, k), pt(17.2, 11.4, k), st)
         }
         .Layers => {
-            // Top diamond + two stacked chevrons
             c.line(pt(10.0, 2.8, k), pt(17.2, 6.8, k), st)
             c.line(pt(17.2, 6.8, k), pt(10.0, 10.8, k), st)
             c.line(pt(10.0, 10.8, k), pt(2.8, 6.8, k), st)
@@ -123,7 +152,6 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             c.line(pt(10.0, 17.4, k), pt(17.2, 13.8, k), st)
         }
         .Bell => {
-            // Crisp outline bell + bottom clapper
             c.arc(pt(10.0, 8.2, k), 4.6 * k, 3.1415927, 6.2831853, st)
             c.line(pt(5.4, 8.2, k), pt(5.0, 12.2, k), st)
             c.quad_bezier(pt(5.0, 12.2, k), pt(4.8, 13.8, k), pt(3.4, 14.4, k), st)
@@ -132,20 +160,81 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             c.line(pt(3.4, 14.4, k), pt(16.6, 14.4, k), st)
             c.arc(pt(10.0, 15.2, k), 1.9 * k, 0.25, 2.89, st)
         }
+        .Star => {
+            stroke_star(mut c, k, st)
+        }
+        .StarFilled => {
+            let bold_st = ui.canvas.StrokeStyle { width: sw * 1.45, ink, caps: ui.CAP_ROUND }
+            stroke_star(mut c, k, bold_st)
+            c.arc(pt(10.0, 10.2, k), 2.1 * k, 0.0, ui.motion.TAU, bold_st)
+        }
+        .Archive => {
+            stroke_box(mut c, 2.6, 3.6, 17.4, 7.2, k, st)
+            c.line(pt(4.0, 7.2, k), pt(4.0, 16.4, k), st)
+            c.line(pt(4.0, 16.4, k), pt(16.0, 16.4, k), st)
+            c.line(pt(16.0, 16.4, k), pt(16.0, 7.2, k), st)
+            c.line(pt(8.0, 11.2, k), pt(12.0, 11.2, k), st)
+        }
+        .Clock => {
+            c.arc(pt(10.0, 10.0, k), 7.2 * k, 0.0, ui.motion.TAU, st)
+            c.line(pt(10.0, 5.8, k), pt(10.0, 10.0, k), st)
+            c.line(pt(10.0, 10.0, k), pt(13.2, 11.8, k), st)
+        }
+        .Send => {
+            c.line(pt(17.0, 3.4, k), pt(3.2, 9.2, k), st)
+            c.line(pt(3.2, 9.2, k), pt(9.4, 11.0, k), st)
+            c.line(pt(9.4, 11.0, k), pt(11.2, 17.0, k), st)
+            c.line(pt(11.2, 17.0, k), pt(17.0, 3.4, k), st)
+            c.line(pt(17.0, 3.4, k), pt(9.4, 11.0, k), st)
+        }
+        .Trash => {
+            c.line(pt(3.6, 5.6, k), pt(16.4, 5.6, k), st)
+            c.line(pt(7.6, 5.6, k), pt(8.2, 3.4, k), st)
+            c.line(pt(8.2, 3.4, k), pt(11.8, 3.4, k), st)
+            c.line(pt(11.8, 3.4, k), pt(12.4, 5.6, k), st)
+            c.line(pt(5.2, 5.6, k), pt(6.0, 16.4, k), st)
+            c.line(pt(6.0, 16.4, k), pt(14.0, 16.4, k), st)
+            c.line(pt(14.0, 16.4, k), pt(14.8, 5.6, k), st)
+            c.line(pt(8.4, 8.8, k), pt(8.6, 13.6, k), st)
+            c.line(pt(11.6, 8.8, k), pt(11.4, 13.6, k), st)
+        }
+        .Settings => {
+            c.arc(pt(10.0, 10.0, k), 2.8 * k, 0.0, ui.motion.TAU, st)
+            c.arc(pt(10.0, 10.0, k), 5.8 * k, 0.0, ui.motion.TAU, hst)
+            c.line(pt(10.0, 2.3, k), pt(10.0, 4.1, k), st)
+            c.line(pt(10.0, 15.9, k), pt(10.0, 17.7, k), st)
+            c.line(pt(2.3, 10.0, k), pt(4.1, 10.0, k), st)
+            c.line(pt(15.9, 10.0, k), pt(17.7, 10.0, k), st)
+            c.line(pt(4.6, 4.6, k), pt(5.8, 5.8, k), st)
+            c.line(pt(14.2, 14.2, k), pt(15.4, 15.4, k), st)
+            c.line(pt(15.4, 4.6, k), pt(14.2, 5.8, k), st)
+            c.line(pt(5.8, 14.2, k), pt(4.6, 15.4, k), st)
+        }
+        .Terminal => {
+            stroke_box(mut c, 2.6, 4.0, 17.4, 16.0, k, st)
+            c.line(pt(5.6, 8.0, k), pt(8.2, 10.2, k), st)
+            c.line(pt(8.2, 10.2, k), pt(5.6, 12.4, k), st)
+            c.line(pt(10.2, 12.6, k), pt(14.4, 12.6, k), st)
+        }
+        .Compose => {
+            c.line(pt(11.2, 3.6, k), pt(4.0, 3.6, k), st)
+            c.line(pt(4.0, 3.6, k), pt(4.0, 16.0, k), st)
+            c.line(pt(4.0, 16.0, k), pt(16.4, 16.0, k), st)
+            c.line(pt(16.4, 16.0, k), pt(16.4, 8.8, k), st)
+            c.line(pt(8.8, 11.4, k), pt(16.4, 3.8, k), st)
+            c.line(pt(8.8, 11.4, k), pt(8.2, 12.6, k), st)
+        }
         .StatusSuccess => {
-            // Exact Harmo toast.ts success SVG (20x20: 1.5pt circle r=8.7 + checkmark)
             c.arc(pt(10.0, 10.0, k), 8.7 * k, 0.0, ui.motion.TAU, hst)
             c.line(pt(6.5, 10.25, k), pt(8.75, 12.5, k), hst)
             c.line(pt(8.75, 12.5, k), pt(13.5, 7.75, k), hst)
         }
         .StatusError => {
-            // Exact Harmo toast.ts error SVG (20x20: 1.5pt circle r=8.7 + X)
             c.arc(pt(10.0, 10.0, k), 8.7 * k, 0.0, ui.motion.TAU, hst)
             c.line(pt(7.0, 7.0, k), pt(13.0, 13.0, k), hst)
             c.line(pt(13.0, 7.0, k), pt(7.0, 13.0, k), hst)
         }
         .StatusWarning => {
-            // Exact Harmo toast.ts warning SVG (rounded triangle + exclamation stem + dot)
             c.quad_bezier(pt(8.7, 4.6, k), pt(10.0, 2.3, k), pt(11.3, 4.6, k), hst)
             c.line(pt(11.3, 4.6, k), pt(17.1, 14.6, k), hst)
             c.quad_bezier(pt(17.1, 14.6, k), pt(18.4, 17.0, k), pt(15.7, 17.2, k), hst)
@@ -156,7 +245,6 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             c.line(pt(10.0, 14.1, k), pt(10.0, 14.14, k), dot_st)
         }
         .StatusInfo => {
-            // Exact Harmo toast.ts info SVG (outline circle r=8.7 + top dot + vertical stem)
             c.arc(pt(10.0, 10.0, k), 8.7 * k, 0.0, ui.motion.TAU, hst)
             c.line(pt(10.0, 6.7, k), pt(10.0, 6.74, k), dot_st)
             c.line(pt(10.0, 9.3, k), pt(10.0, 13.7, k), hst)
