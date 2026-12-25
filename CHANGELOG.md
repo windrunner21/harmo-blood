@@ -28,5 +28,8 @@ Initial release of **harmo-blood** targeting Blood toolchain `0.0.22` (`ui` + `u
   - **Display:** `status`, `tag`, `badge`, `kbd`, `avatar` (neutral default + zero-alloc accented), `table_header`, `table_row`.
   - **Feedback:** `meter` (1:1 Harmo discrete segmented meter) & `meter_bar` (120fps continuous spring bar), `banner`, `banner_with_action`, `toaster` (Sonner-style stacked deck with Paint-only hover fan-out, auto-dismiss pause, and multi-line non-clipping cards).
   - **Overlays & Pickers:** `dialog`, `drawer`, `drawer_with_footer` (responsive narrow-viewport clamping, scrollable drawer body, disabled exiting subtrees), `accent_swatches`, `mode_picker`.
-- **Standalone desktop showcase & quality gate (`examples/showcase/`, `scripts/`):**
-  - Interactive 4-view native GPU desktop showcase (`Overview`, `Conversations`, `Components`, `Alerts`) with `Ctrl/Cmd` shortcuts, strict `LayoutLintConfig.strict()` tests across all pages, modes, overlays, and narrow viewports, and zero `blood lint` findings.
+- **Three real native GPU desktop app demos (`examples/{linear,mail,api}`, `scripts/`):**
+  - **Harmo Linear (`examples/linear`):** Linear-style issue tracker (Blood Edition default) with clickable issue table, slide-over create/edit Drawer with sub-tasks, Inbox triage to Inbox Zero, live Cycle 14 metrics, and Settings.
+  - **Harmo Mail (`examples/mail`):** Superhuman-style keyboard-first mail client (Light mode default) with Split Inbox tabs, master-detail reader, inline quick reply, Compose Drawer with email validation, Archive/Snooze triage, and Preferences.
+  - **Harmo Relay (`examples/api`):** Bruno/Postman-style API & Devtools client (Dark mode default) with endpoint collections, Request Workbench, live `401 Unauthorized` auth toggle + one-click fix, Response Inspector (`StatGroup`, JSON body, Headers table, SLA timing), Environments Drawer, and History log.
+  - Strict `LayoutLintConfig.strict()` tests across all demos, modes, and overlays, with zero `blood lint` findings.

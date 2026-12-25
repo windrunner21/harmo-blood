@@ -1,0 +1,82 @@
+// Integration and strict layout-lint tests for the Harmo Linear desktop demo.
+namespace harmo.linear
+
+test "linear demo creates, edits, archives issues and triages inbox down to zero" {
+    let m = Model.seed()
+    assert m.issues.len() == 6u64
+    assert m.inbox.len() == 4u64
+
+    let cmds = ui.Cmds.new<Msg>()
+    // Create issue validation + save
+    cmds = on(mut m, .OpenCreateDrawer, move cmds)
+    cmds = on(mut m, .SaveDraft, move cmds)
+    assert m.drawer_open && m.draft_error != ""
+    cmds = on(mut m, .SetDraftTitle("Support Wayland IME preedit underline"), move cmds)
+    cmds = on(mut m, .SetDraftPriority(3u64), move cmds)
+    cmds = on(mut m, .SaveDraft, move cmds)
+    assert !m.drawer_open && m.issues.len() == 7u64 && m.toasts.len() == 1u64
+
+    // Edit existing issue + toggle sub-task
+    cmds = on(mut m, .OpenEditDrawer(1u64), move cmds)
+    assert m.drawer_open && m.editing_id == 1u64
+    cmds = on(mut m, .ToggleDraftSubtask(2u64), move cmds)
+    cmds = on(mut m, .SetDraftStatus(3u64), move cmds)
+    cmds = on(mut m, .SaveDraft, move cmds)
+    assert m.issues[0].status is .Done
+
+    // Archive completed issues via confirmation dialog
+    cmds = on(mut m, .RequestArchiveDone, move cmds)
+    cmds = on(mut m, .ConfirmDialog, move cmds)
+    assert m.issues.len() == 4u64
+
+    // Triage inbox to Inbox Zero
+    cmds = on(mut m, .MarkInboxDone(1u64), move cmds)
+    cmds = on(mut m, .MarkInboxDone(2u64), move cmds)
+    cmds = on(mut m, .SnoozeInbox(3u64), move cmds)
+    cmds = on(mut m, .MarkInboxDone(4u64), move cmds)
+    assert m.inbox.len() == 0u64
+    let _ = move cmds
+}
+
+test "linear demo passes strict layout lint across all 4 pages, 3 modes, and open overlays" {
+    let pages: [Page; 4] = [.Issues, .Inbox, .Cycle, .Settings]
+    for mode in harmo.ALL_MODES {
+        for page in pages {
+            let win_theme: ui.tokens.Theme = if mode.is_dark() { .Dark } else { .Light }
+            let sh = ui.Window.headless(win_theme)
+            let m = Model {
+                mode
+                accent: if mode is .Blood { .Red } else { .Purple }
+                page
+                issues: seed_issues()
+                inbox: seed_inbox()
+            }
+            let scene = ui.Scene.open<Msg>(256u64, 1240.0, 800.0)
+            let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+            let findings = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+            let report = "${mode.label()}/${page} findings=${findings.len()}"
+            for i in 0..findings.len() {
+                report = "${report} | ${findings[i].node}: ${findings[i].rule}: ${findings[i].detail}"
+            }
+            assert report == "${mode.label()}/${page} findings=0"
+        }
+    }
+
+    // Open Issue Editor Drawer + Delete Confirm Dialog strict lint check
+    let sh = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(256u64, 1240.0, 800.0)
+    let m = Model.seed()
+    let cmds = ui.Cmds.new<Msg>()
+    cmds = on(mut m, .OpenEditDrawer(1u64), move cmds)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    scene.input_with(mut m, .Tick { now_ns: 600_000_000u64 }, draw, on)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    assert ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict()).len() == 0u64
+
+    cmds = on(mut m, .RequestDeleteDraft, move cmds)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    scene.input_with(mut m, .Tick { now_ns: 1_200_000_000u64 }, draw, on)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    assert ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict()).len() == 0u64
+    let _ = move cmds
+}

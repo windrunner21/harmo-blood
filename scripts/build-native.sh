@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
-# Builds the native GPU desktop showcase binary (`dist/harmo-showcase`).
+# Builds one or all native GPU desktop demos into `dist/`:
+#   ./scripts/build-native.sh          # builds all 3 demos (linear, mail, api)
+#   ./scripts/build-native.sh linear   # builds dist/harmo-linear
+#   ./scripts/build-native.sh mail     # builds dist/harmo-mail
+#   ./scripts/build-native.sh api      # builds dist/harmo-api
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+
+target="${1:-all}"
 
 if [ "$(uname -s)" = "Linux" ]; then
   if [ -z "${BLOOD_CC:-}" ]; then
@@ -30,10 +36,35 @@ if [ "$(uname -s)" = "Linux" ]; then
   fi
 fi
 
+run_blood() {
+  if command -v blood >/dev/null 2>&1; then
+    blood --db "$root/.blood/db" "$@"
+  else
+    mise exec -- blood --db "$root/.blood/db" "$@"
+  fi
+}
+
 mkdir -p "$root/dist"
-if command -v blood >/dev/null 2>&1; then
-  blood --db "$root/.blood/db" build --release harmo.showcase.main -o "$root/dist/harmo-showcase"
-else
-  mise exec -- blood --db "$root/.blood/db" build --release harmo.showcase.main -o "$root/dist/harmo-showcase"
-fi
-echo "Built optimized release GPU binary: $root/dist/harmo-showcase"
+
+build_one() {
+  local name="$1"
+  local entry="harmo.${name}.main"
+  local out="$root/dist/harmo-${name}"
+  run_blood build --release "$entry" -o "$out"
+  echo "Built native GPU binary: $out"
+}
+
+case "$target" in
+  all)
+    build_one linear
+    build_one mail
+    build_one api
+    ;;
+  linear|mail|api)
+    build_one "$target"
+    ;;
+  *)
+    echo "Usage: $0 [all|linear|mail|api]" >&2
+    exit 1
+    ;;
+esac

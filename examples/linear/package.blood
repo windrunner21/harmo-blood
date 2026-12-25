@@ -1,0 +1,29 @@
+/// Native GPU Linear-style issue tracker demo built with `harmo`.
+Package {
+    name: "harmo.linear"
+    version: "0.1.0"
+    entry: "harmo.linear.main"
+    caps: []
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep { name: "harmo" }
+    ]
+    batches: [
+        Batch {
+            name: "harmo.linear"
+            marks: [.Leaf]
+            include: ["examples/linear/*.blood"]
+            exclude: ["examples/linear/*_tests.blood"]
+        }
+        Batch {
+            name: "tests"
+            marks: [.Test, .Leaf]
+            include: ["examples/linear/*_tests.blood"]
+        }
+    ]
+}

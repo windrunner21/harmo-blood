@@ -1,7 +1,20 @@
 #!/usr/bin/env bash
-# Incrementally builds (via Blood's cached DB) and launches the native Harmo Blood GPU showcase.
+# Incrementally builds and launches a native Harmo Blood GPU desktop demo:
+#   ./scripts/run-native.sh          # launches Linear-style issue tracker (default)
+#   ./scripts/run-native.sh linear   # launches Linear-style issue tracker
+#   ./scripts/run-native.sh mail     # launches Superhuman-style mail client
+#   ./scripts/run-native.sh api      # launches Relay API & devtools client
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
+demo="${1:-linear}"
 
-"$root/scripts/build-native.sh"
-exec "$root/dist/harmo-showcase"
+case "$demo" in
+  linear|mail|api) ;;
+  *)
+    echo "Usage: $0 [linear|mail|api]" >&2
+    exit 1
+    ;;
+esac
+
+"$root/scripts/build-native.sh" "$demo"
+exec "$root/dist/harmo-${demo}"

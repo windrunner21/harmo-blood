@@ -1,0 +1,18 @@
+// Native desktop GPU entry point for the Harmo Linear-style Issue Tracker demo.
+namespace harmo.linear
+
+/// Opens the native Vulkan/Metal/D3D12 desktop window hosting the Linear-style issue tracker.
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        harmo.run_with(
+            "Harmo Linear — Native Issue Tracker (Blood GPU)",
+            1240.0,
+            800.0,
+            harmo.RunOptions { mode: .Blood, min_w: 820.0, min_h: 560.0 },
+            Model.seed(),
+            |s| s.mode,
+            draw,
+            on,
+        )
+    }
+}

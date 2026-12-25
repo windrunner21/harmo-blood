@@ -1,0 +1,73 @@
+// Integration and strict layout-lint tests for the Harmo Relay API client demo.
+namespace harmo.api
+
+test "api demo sends requests, triggers 401 when auth disabled, fixes auth, and switches environments" {
+    let m = Model.seed()
+    let cmds = ui.Cmds.new<Msg>()
+
+    // Disable Authorization header -> Send -> 401 Unauthorized
+    cmds = on(mut m, .ToggleHeader(0u64), move cmds)
+    cmds = on(mut m, .SendRequest, move cmds)
+    assert m.last_status_code == 401u64
+    assert m.history.len() == 2u64
+
+    // One-click FixAuthAndResend -> 200 OK
+    cmds = on(mut m, .FixAuthAndResend, move cmds)
+    assert m.last_status_code == 200u64
+    assert m.history.len() == 3u64
+
+    // Switch environment in Drawer to Localhost -> URL updates
+    cmds = on(mut m, .OpenEnvDrawer, move cmds)
+    cmds = on(mut m, .SetDraftEnv(2u64), move cmds)
+    cmds = on(mut m, .SaveEnv, move cmds)
+    assert m.env is .Localhost
+    assert m.url == "http://127.0.0.1:8787/v1/workspaces"
+
+    // Clear history via confirmation dialog
+    cmds = on(mut m, .RequestClearHistory, move cmds)
+    cmds = on(mut m, .ConfirmClearHistory, move cmds)
+    assert m.history.len() == 0u64
+    let _ = move cmds
+}
+
+test "api demo passes strict layout lint across all 3 pages, 3 modes, 401 banner, and overlays" {
+    let pages: [Page; 3] = [.Workbench, .History, .Settings]
+    for mode in harmo.ALL_MODES {
+        for page in pages {
+            let win_theme: ui.tokens.Theme = if mode.is_dark() { .Dark } else { .Light }
+            let sh = ui.Window.headless(win_theme)
+            let m = Model.seed()
+            m.mode = mode
+            m.accent = if mode is .Blood { .Red } else { .Blue }
+            m.page = page
+            let scene = ui.Scene.open<Msg>(256u64, 1240.0, 800.0)
+            let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+            let findings = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+            let report = "${mode.label()}/${page} findings=${findings.len()}"
+            for i in 0..findings.len() {
+                report = "${report} | ${findings[i].node}: ${findings[i].rule}: ${findings[i].detail}"
+            }
+            assert report == "${mode.label()}/${page} findings=0"
+        }
+    }
+
+    // Open Environments Drawer + 401 Banner strict lint check
+    let sh = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(256u64, 1240.0, 800.0)
+    let m = Model.seed()
+    let cmds = ui.Cmds.new<Msg>()
+    cmds = on(mut m, .ToggleHeader(0u64), move cmds)
+    cmds = on(mut m, .SendRequest, move cmds)
+    cmds = on(mut m, .OpenEnvDrawer, move cmds)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    scene.input_with(mut m, .Tick { now_ns: 600_000_000u64 }, draw, on)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    let ov = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+    let rep = "ov=${ov.len()}"
+    for i in 0..ov.len() {
+        let r = scene.slab.shown.presented[ov[i].node.to_u64()]
+        rep = "${rep} | ${ov[i].node} (${r.x},${r.y} ${r.w}x${r.h}): ${ov[i].rule}: ${ov[i].detail}"
+    }
+    assert rep == "ov=0"
+    let _ = move cmds
+}

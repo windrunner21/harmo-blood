@@ -1,0 +1,29 @@
+/// Native GPU Relay API & Devtools client demo (Bruno/Postman-style) built with `harmo`.
+Package {
+    name: "harmo.api"
+    version: "0.1.0"
+    entry: "harmo.api.main"
+    caps: []
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep { name: "harmo" }
+    ]
+    batches: [
+        Batch {
+            name: "harmo.api"
+            marks: [.Leaf]
+            include: ["examples/api/*.blood"]
+            exclude: ["examples/api/*_tests.blood"]
+        }
+        Batch {
+            name: "tests"
+            marks: [.Test, .Leaf]
+            include: ["examples/api/*_tests.blood"]
+        }
+    ]
+}

@@ -1,8 +1,8 @@
-/// Runnable native desktop showcase consuming `harmo` as a standalone package.
+/// Native GPU Superhuman-style keyboard-first mail client demo built with `harmo`.
 Package {
-    name: "harmo.showcase"
+    name: "harmo.mail"
     version: "0.1.0"
-    entry: "harmo.showcase.main"
+    entry: "harmo.mail.main"
     caps: []
     deps: [
         Dep {
@@ -15,15 +15,15 @@ Package {
     ]
     batches: [
         Batch {
-            name: "harmo.showcase"
+            name: "harmo.mail"
             marks: [.Leaf]
-            include: ["examples/showcase/*.blood"]
-            exclude: ["examples/showcase/*_tests.blood"]
+            include: ["examples/mail/*.blood"]
+            exclude: ["examples/mail/*_tests.blood"]
         }
         Batch {
             name: "tests"
             marks: [.Test, .Leaf]
-            include: ["examples/showcase/*_tests.blood"]
+            include: ["examples/mail/*_tests.blood"]
         }
     ]
 }

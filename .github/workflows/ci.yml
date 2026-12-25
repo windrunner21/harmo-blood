@@ -34,5 +34,5 @@ jobs:
           blood pkg fetch
           ./scripts/check.sh
 
-      - name: Build native showcase binary
-        run: ./scripts/build-native.sh
+      - name: Build all native desktop demos
+        run: ./scripts/build-native.sh all

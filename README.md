@@ -88,12 +88,22 @@ pub fn main() -> u8 {
 }
 ```
 
-### Run the native showcase locally
+### Run the native desktop demos locally
+
+`harmo-blood` ships three complete, standalone native GPU desktop apps built strictly over `pkg/harmo`:
+
+| Demo | Command | Highlights |
+| --- | --- | --- |
+| **Linear** (Issue Tracker) | `./scripts/run-native.sh linear` | Blood Edition default · Clickable issue table, slide-over create/edit Drawer with sub-tasks, Inbox triage to Inbox Zero, live Cycle 14 metrics (`Meter` + `MeterBar`), Settings & confirmation Dialogs |
+| **Mail** (Superhuman-style) | `./scripts/run-native.sh mail` | Light mode default · Split Inbox (`Primary`/`Updates`/`Newsletters` Tabs), master-detail reader, inline quick reply, Compose Drawer with email validation, Archive/Snooze to Inbox Zero |
+| **Relay** (API & Devtools) | `./scripts/run-native.sh api` | Dark mode default · Collections sidebar, Request Workbench (`GET`/`POST`/`PUT`/`DEL`, Headers/Params/Body/Auth), live `401 Unauthorized` auth toggle + one-click fix, Response Inspector, Environments Drawer & History |
 
 ```sh
-./scripts/check.sh          # blood check + blood lint (0 findings) + blood test (strict layout lint)
-./scripts/build-native.sh   # compiles dist/harmo-showcase (~1.6 MB native release binary)
-./scripts/run-native.sh     # incrementally builds and launches the desktop showcase
+./scripts/check.sh                # blood check + blood lint (0 findings) + strict layout-lint tests
+./scripts/build-native.sh all     # compiles dist/harmo-{linear,mail,api} (~1.6 MB native binaries)
+./scripts/run-native.sh linear    # incrementally builds and launches the Linear demo (default)
+./scripts/run-native.sh mail      # launches the Superhuman-style Mail client demo
+./scripts/run-native.sh api       # launches the Relay API & Devtools client demo
 ```
 
 **Linux prerequisites:**
@@ -101,10 +111,11 @@ pub fn main() -> u8 {
 - **GPU runtime:** `wgpu-native v29` in `/usr` (e.g. `wgpu-native` from AUR / `omarchy pkg aur add wgpu-native` on Arch/Omarchy) or `/usr/local/{include/webgpu,lib}`, plus system `wayland-client`, `xkbcommon`, `xcb`, `harfbuzz`, `freetype`, and `fontconfig` dev packages. Headless tests and compilation run without `wgpu-native`.
 - **Display backend note:** Blood `0.0.22` runs natively on Wayland (full pointer cursor shapes and IME) with X11 fallback (where `harmo.run_with` automatically backs off cursor FFI calls). On macOS (Metal) and Windows (D3D12), no extra runtime libraries are required.
 
-**Showcase keyboard shortcuts (`Ctrl` on Linux/Windows, `Cmd` on macOS):**
-- `Ctrl/Cmd + 1..4` — switch between Overview, Conversations, Components, and Alerts
+**Shared keyboard shortcuts (`Ctrl` on Linux/Windows, `Cmd` on macOS):**
+- `Ctrl/Cmd + 1..5` — switch views / mailboxes
 - `Ctrl/Cmd + [` — collapse / expand the desktop Sidebar
 - `Ctrl/Cmd + T` — cycle `Light` → `Dark` → `Blood` mode
+- `Ctrl/Cmd + N` — new issue (Linear) / compose message (Mail); `Ctrl/Cmd + Enter` — send request (Relay); `Ctrl/Cmd + E` — archive (Mail) / environments (Relay)
 - `Escape` — close open Drawer or Dialog
 
 ## Components & modules
@@ -137,7 +148,7 @@ bun scripts/generate-tokens.ts --brand "#0f75b6"
 ## Project layout
 
 ```text
-workspace.blood              Blood workspace (toolchain 0.0.22, pkg/harmo + examples/showcase)
+workspace.blood              Blood workspace (toolchain 0.0.22, pkg/harmo + 3 desktop demos)
 package.lock                 BLAKE3-verified Blood 0.0.22 dependencies (zero vendored SDK code)
 pkg/harmo/                   Pure reusable UI library (`name: "harmo"`, `caps: []`)
   package.blood              Library manifest + test batch
@@ -154,11 +165,10 @@ pkg/harmo/                   Pure reusable UI library (`name: "harmo"`, `caps: [
   overlays.blood             Dialog, Drawer, DrawerWithFooter
   controls.blood             Accent swatches, Mode picker
   components_tests.blood     WCAG AA, animation, narrow-viewport & strict layout-lint tests
-examples/showcase/           Standalone native desktop app consuming `harmo` via public API
-  package.blood              Executable app manifest (`entry: "harmo.showcase.main"`)
-  main.blood                 Native GPU window entry (`ui.WindowHost`)
-  app.blood                  4-view interactive desktop app (Overview, Conversations, Components, Alerts)
-  showcase_tests.blood       Interaction, shortcut-isolation & strict layout-lint tests
+examples/
+  linear/                    Linear-style native Issue Tracker (Blood Edition default)
+  mail/                      Superhuman-style keyboard-first Mail client (Light mode default)
+  api/                       Relay Bruno/Postman-style API & Devtools client (Dark mode default)
 scripts/                     check.sh, build-native.sh, run-native.sh, blood-cc, generate-tokens.ts
 CHANGELOG.md                 Release notes
 ```

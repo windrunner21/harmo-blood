@@ -1,0 +1,1279 @@
+// Harmo Relay — Native GPU API & Devtools Client Demo (Bruno / Postman style) built over `harmo`.
+// Demonstrates a responsive developer workbench in ~1.6 MB native binary:
+//   - Collections sidebar with HTTP method badges, Environments Drawer (Prod / Staging / Local)
+//   - Interactive Request Builder (`GET`/`POST`/`PUT`/`DEL`, URL, Headers/Params/Body/Auth Tabs)
+//   - Live auth check: disabling the Authorization header triggers a real `401 Unauthorized` response,
+//     Error Banner with one-click "Fix & resend", and Error Toast
+//   - Response Inspector (`StatGroup`, JSON body, Headers Table, SLA `Meter` + `MeterBar`),
+//     searchable Request History (`Data Table`, Clear Confirmation `Dialog`, `EmptyState`), and Settings
+namespace harmo.api
+
+/// Active main view in the Relay API client.
+@derive(Copy, Eq, Show)
+pub enum Page { Workbench, History, Settings }
+
+/// HTTP verb for the active request.
+@derive(Copy, Eq, Show)
+pub enum HttpMethod { Get, Post, Put, Delete }
+
+/// Target deployment environment.
+@derive(Copy, Eq, Show)
+pub enum EnvKind { Production, Staging, Localhost }
+
+/// One saved endpoint in the sidebar collection.
+priv struct Endpoint {
+    pub name: str
+    pub method: HttpMethod
+    pub path: str
+    pub sample_body: str
+    pub resp_json: str
+    pub latency_ms: u64
+    pub size_label: str
+}
+
+/// One recorded execution entry in the History log.
+@derive(Eq)
+pub struct HistoryEntry {
+    pub id: u64
+    pub endpoint_idx: u64
+    pub method: HttpMethod
+    pub url: str
+    pub status_code: u64
+    pub status_text: str
+    pub latency_ms: u64
+    pub env_label: str
+}
+
+/// Messages handled by the pure Elm reducer `on`.
+@derive(Eq)
+pub enum Msg {
+    Noop
+    SetMode(harmo.Mode)
+    CycleMode
+    SetAccent(harmo.Accent)
+    SetPage(Page)
+    ToggleSidebar
+    SelectEndpoint(u64)
+    SetMethod(u64)
+    SetUrl(str)
+    SetReqTab(u64)
+    SetRespTab(u64)
+    SetBodyFormat(u64)
+    SetBodyText(str)
+    SetAuthMode(u64)
+    SetToken(str)
+    ToggleHeader(u64)
+    ToggleParam(u64)
+    SendRequest
+    FixAuthAndResend
+    OpenEnvDrawer
+    CloseEnvDrawer
+    SetDraftEnv(u64)
+    SetDraftBaseUrl(str)
+    SetDraftToken(str)
+    SaveEnv
+    SetHistorySearch(str)
+    ClearHistorySearch
+    SetHistoryFilter(u64)
+    ReplayHistory(u64)
+    RequestClearHistory
+    CloseDialog
+    ConfirmClearHistory
+    TogglePref(u64)
+    SetTimeoutMs(str)
+    SetToastHovered(bool)
+    AutoDismissToast(u64)
+    DismissToast(u64)
+}
+
+/// Complete state for the Relay API & Devtools client.
+pub struct Model {
+    pub mode: harmo.Mode = .Dark
+    pub accent: harmo.Accent = .Blue
+    pub user_picked_accent: bool = false
+    pub page: Page = .Workbench
+    pub sidebar_collapsed: bool = false
+    pub active_endpoint: u64 = 0u64
+    pub method: HttpMethod = .Get
+    pub url: str = "https://api.harmo.dev/v1/workspaces"
+    pub req_tab: u64 = 0u64
+    pub resp_tab: u64 = 0u64
+    pub body_format: u64 = 0u64
+    pub body_text: str = "{\"name\":\"Escalate VIP\",\"enabled\":true}"
+    pub auth_mode: u64 = 0u64
+    pub api_token: str = "hrm_live_9f82a4c1d0e7"
+    pub headers_on: [harmo.CheckState; 3] = [.Checked, .Checked, .Checked]
+    pub params_on: [harmo.CheckState; 3] = [.Checked, .Checked, .Unchecked]
+    pub last_status_code: u64 = 200u64
+    pub last_status_text: str = "200 OK"
+    pub last_latency_ms: u64 = 18u64
+    pub last_size: str = "1.4 KB"
+    pub last_body: str = ""
+    pub req_count: u64 = 1u64
+    pub env: EnvKind = .Production
+    pub base_url: str = "https://api.harmo.dev"
+    pub env_drawer_open: bool = false
+    pub draft_env: EnvKind = .Production
+    pub draft_base_url: str = "https://api.harmo.dev"
+    pub draft_token: str = "hrm_live_9f82a4c1d0e7"
+    pub draft_error: str = ""
+    pub history: Vec<HistoryEntry> = []
+    pub history_seq: u64 = 2u64
+    pub history_search: str = ""
+    pub history_filter: u64 = 0u64
+    pub clear_dialog_open: bool = false
+    pub prefs: [bool; 4] = [true, true, true, true]
+    pub timeout_ms: str = "5000"
+    pub toasts: Vec<harmo.ToastEntry> = []
+    pub toast_hovered: bool = false
+    pub toast_seq: u64 = 0u64
+}
+
+priv const METHOD_LABELS: [str; 4] = ["GET", "POST", "PUT", "DEL"]
+priv const REQ_TABS: [str; 4] = ["Headers", "Params", "Body", "Auth"]
+priv const REQ_TAB_W: [f32; 4] = [74.0, 68.0, 58.0, 56.0]
+priv const RESP_TABS: [str; 3] = ["Body", "Headers", "Timing"]
+priv const RESP_TAB_W: [f32; 3] = [62.0, 74.0, 68.0]
+priv const BODY_FORMATS: [str; 3] = ["JSON", "Form", "Raw"]
+priv const AUTH_RADIOS: [str; 3] = [
+    "Bearer token (Authorization header)",
+    "API key (X-Harmo-Key header)",
+    "No authentication",
+]
+priv const ENV_RADIOS: [str; 3] = [
+    "Production — https://api.harmo.dev",
+    "Staging — https://staging.api.harmo.dev",
+    "Localhost — http://127.0.0.1:8787",
+]
+priv const HEADER_LABELS: [str; 3] = [
+    "Authorization: Bearer hrm_live_***",
+    "Accept: application/json",
+    "X-Harmo-Trace: 1",
+]
+priv const PARAM_LABELS: [str; 3] = [
+    "limit=25",
+    "include=metrics",
+    "region=eu-west",
+]
+priv const HIST_FILTERS: [str; 3] = ["All", "2xx", "4xx"]
+priv const RESP_HDR_COLS: [ui.GridTrack; 2] = [.Fr { n: 1.2 }, .Fr { n: 2.0 }]
+priv const RESP_HDR_NAMES: [str; 2] = ["Header", "Value"]
+priv const HIST_HEADERS: [str; 5] = ["Method", "Endpoint", "Status", "Latency", "Env"]
+priv const HIST_COLS: [ui.GridTrack; 5] = [
+    .Fixed { pt: 76.0 },
+    .Fr { n: 2.5 },
+    .Fixed { pt: 112.0 },
+    .Fixed { pt: 80.0 },
+    .Fixed { pt: 88.0 },
+]
+priv const PREF_TITLES: [str; 4] = [
+    "Follow HTTP redirects",
+    "Verify TLS certificates",
+    "Pretty-print JSON responses",
+    "Record request history",
+]
+priv const PREF_DESCS: [str; 4] = [
+    "Automatically follow 301/302/307 redirect Location headers.",
+    "Reject self-signed certificates outside Localhost environments.",
+    "Format response JSON with indentation in the Body inspector.",
+    "Append each executed request to the searchable History log.",
+]
+
+priv fn endpoints() -> [Endpoint; 4] {
+    [
+        Endpoint {
+            name: "Workspaces"
+            method: .Get
+            path: "/v1/workspaces"
+            sample_body: ""
+            resp_json: "{\n  \"ok\": true,\n  \"region\": \"eu-west\",\n  \"count\": 2,\n  \"workspaces\": [\n    {\n      \"id\": \"ws_01\",\n      \"slug\": \"acme-support\",\n      \"plan\": \"pro\"\n    },\n    {\n      \"id\": \"ws_02\",\n      \"slug\": \"blood-native\",\n      \"plan\": \"team\"\n    }\n  ]\n}"
+            latency_ms: 18u64
+            size_label: "1.4 KB"
+        },
+        Endpoint {
+            name: "Create rule"
+            method: .Post
+            path: "/v1/automation/rules"
+            sample_body: "{\"name\":\"Escalate VIP\",\"enabled\":true}"
+            resp_json: "{\n  \"ok\": true,\n  \"created\": true,\n  \"rule\": {\n    \"id\": \"rl_94a2\",\n    \"name\": \"Escalate VIP\",\n    \"enabled\": true\n  }\n}"
+            latency_ms: 34u64
+            size_label: "640 B"
+        },
+        Endpoint {
+            name: "Webhooks"
+            method: .Put
+            path: "/v1/webhooks/wh_01/secret"
+            sample_body: "{\"grace_window_sec\":3600}"
+            resp_json: "{\n  \"ok\": true,\n  \"webhook_id\": \"wh_01\",\n  \"signing_version\": \"v4\",\n  \"grace_window_sec\": 3600\n}"
+            latency_ms: 27u64
+            size_label: "412 B"
+        },
+        Endpoint {
+            name: "Revoke token"
+            method: .Delete
+            path: "/v1/tokens/tok_expired"
+            sample_body: ""
+            resp_json: "{\n  \"ok\": true,\n  \"revoked\": \"tok_expired\",\n  \"active_sessions\": 0\n}"
+            latency_ms: 14u64
+            size_label: "218 B"
+        },
+    ]
+}
+
+/// Constructs the initial seeded Relay API client state.
+pub fn Model.seed() -> Model {
+    let eps = endpoints()
+    Model {
+        last_body: eps[0].resp_json.clone()
+        history: [
+            HistoryEntry {
+                id: 1u64
+                endpoint_idx: 0u64
+                method: .Get
+                url: "https://api.harmo.dev/v1/workspaces"
+                status_code: 200u64
+                status_text: "200 OK"
+                latency_ms: 18u64
+                env_label: "Prod"
+            },
+        ]
+    }
+}
+
+priv fn method_idx(m: HttpMethod) -> u64 {
+    match m {
+        .Get => 0u64
+        .Post => 1u64
+        .Put => 2u64
+        .Delete => 3u64
+    }
+}
+
+priv fn method_from_idx(i: u64) -> HttpMethod {
+    match i {
+        1u64 => .Post
+        2u64 => .Put
+        3u64 => .Delete
+        _ => .Get
+    }
+}
+
+priv fn method_short(m: HttpMethod) -> str {
+    match m {
+        .Get => "GET"
+        .Post => "POST"
+        .Put => "PUT"
+        .Delete => "DEL"
+    }
+}
+
+priv fn method_tone(m: HttpMethod) -> harmo.BadgeTone {
+    match m {
+        .Get => .Success
+        .Post => .Accent
+        .Put => .Warning
+        .Delete => .Danger
+    }
+}
+
+priv fn env_label(e: EnvKind) -> str {
+    match e {
+        .Production => "Prod"
+        .Staging => "Staging"
+        .Localhost => "Local"
+    }
+}
+
+priv fn env_idx(e: EnvKind) -> u64 {
+    match e {
+        .Production => 0u64
+        .Staging => 1u64
+        .Localhost => 2u64
+    }
+}
+
+priv fn env_from_idx(i: u64) -> EnvKind {
+    match i {
+        1u64 => .Staging
+        2u64 => .Localhost
+        _ => .Production
+    }
+}
+
+priv fn env_default_url(e: EnvKind) -> str {
+    match e {
+        .Production => "https://api.harmo.dev"
+        .Staging => "https://staging.api.harmo.dev"
+        .Localhost => "http://127.0.0.1:8787"
+    }
+}
+
+priv fn page_title(p: Page) -> str {
+    match p {
+        .Workbench => "Request workbench"
+        .History => "Request history"
+        .Settings => "Client settings"
+    }
+}
+
+priv fn draw_workbench(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
+    let is_err = s.last_status_code >= 400u64
+    let mono_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MONO)
+        color: .Some(t.text)
+    })
+    let muted_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
+        color: .Some(t.text_tertiary)
+    })
+    let head_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_BASE, ui.FACE_MEDIUM)
+        color: .Some(t.text)
+    })
+
+    // Top URL request bar
+    harmo.card(mut v, "url-bar", .Raised, t) { mut v =>
+        v.row("row", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+            harmo.segmented(mut v, "meth", METHOD_LABELS, method_idx(s.method), .Small, t) { i => .SetMethod(i) }
+            v.col("url-in", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                harmo.text_input(
+                    mut v,
+                    "url",
+                    harmo.InputSpec { placeholder: "https://api.harmo.dev/v1/...", value: s.url.clone() },
+                    t,
+                    |move txt| .SetUrl(move txt),
+                )
+            })
+            harmo.button(
+                mut v,
+                "env-btn",
+                "Env: ${env_label(s.env)}",
+                harmo.ButtonSpec { variant: .Secondary, size: .Default },
+                t,
+                .OpenEnvDrawer,
+            )
+            harmo.button(
+                mut v,
+                "send",
+                "Send",
+                harmo.ButtonSpec { variant: .Primary, size: .Default },
+                t,
+                .SendRequest,
+            )
+        })
+    }
+
+    if is_err {
+        harmo.banner_with_action(
+            mut v,
+            "auth-err",
+            harmo.BannerSpec {
+                kind: .Error
+                message: "401 Unauthorized — Authorization header is disabled or authentication is set to None."
+                action_label: "Fix & resend"
+            },
+            t,
+            .FixAuthAndResend,
+        )
+    }
+
+    harmo.stat_group(mut v, "resp-stats", t) { mut v =>
+        harmo.stat_tile(
+            mut v,
+            "st",
+            harmo.StatSpec {
+                label: "Status"
+                value: "${s.last_status_code}"
+                trend: if is_err { "4xx" } else { "2xx" }
+                caption: s.last_status_text.clone()
+            },
+            t,
+        )
+        harmo.stat_tile(
+            mut v,
+            "lat",
+            harmo.StatSpec {
+                label: "Latency"
+                value: "${s.last_latency_ms} ms"
+                trend: env_label(s.env)
+                caption: "Round-trip time"
+            },
+            t,
+        )
+        harmo.stat_tile(
+            mut v,
+            "sz",
+            harmo.StatSpec {
+                label: "Payload"
+                value: s.last_size.clone()
+                trend: "Req #${s.req_count}"
+                caption: "application/json"
+            },
+            t,
+        )
+    }
+
+    v.row("studio", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Start }, |mut v| {
+        // Left: Request configuration
+        v.col("req-col", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
+            harmo.card(mut v, "req-card", .Raised, t) { mut v =>
+                v.row("rh", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                    v.text("h", "Request", head_st)
+                    v.space()
+                    harmo.badge(mut v, "mb", method_short(s.method), method_tone(s.method), t)
+                })
+                harmo.tabs(mut v, "req-tabs", REQ_TABS, REQ_TAB_W, s.req_tab, t) { i => .SetReqTab(i) }
+
+                match s.req_tab {
+                    1u64 => {
+                        harmo.field(
+                            mut v,
+                            "pf",
+                            harmo.FieldSpec {
+                                label: "Query parameters"
+                                description: "Toggle parameters included on the request URL."
+                            },
+                            t,
+                        ) { mut v =>
+                            for i in 0..3u64 {
+                                harmo.checkbox(
+                                    mut v,
+                                    "pm-${i}",
+                                    harmo.CheckboxSpec { label: PARAM_LABELS[i].clone(), state: s.params_on[i] },
+                                    t,
+                                    .ToggleParam(i),
+                                )
+                            }
+                        }
+                    }
+                    2u64 => {
+                        v.col("bf", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS }, |mut v| {
+                            harmo.segmented(mut v, "fmt", BODY_FORMATS, s.body_format, .Small, t) { i => .SetBodyFormat(i) }
+                            harmo.text_input(
+                                mut v,
+                                "payload",
+                                harmo.InputSpec {
+                                    label: "Payload"
+                                    placeholder: "{\"key\": \"value\"}"
+                                    value: s.body_text.clone()
+                                    optional_label: "UTF-8"
+                                },
+                                t,
+                                |move txt| .SetBodyText(move txt),
+                            )
+                        })
+                    }
+                    3u64 => {
+                        v.col("af", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS }, |mut v| {
+                            harmo.field(mut v, "am", harmo.FieldSpec { label: "Authentication scheme" }, t) { mut v =>
+                                harmo.radio_group(mut v, "arg", AUTH_RADIOS, s.auth_mode, t) { i => .SetAuthMode(i) }
+                            }
+                            harmo.text_input(
+                                mut v,
+                                "tok",
+                                harmo.InputSpec {
+                                    label: "Credential token"
+                                    placeholder: "hrm_live_..."
+                                    value: s.api_token.clone()
+                                    disabled: s.auth_mode == 2u64
+                                },
+                                t,
+                                |move txt| .SetToken(move txt),
+                            )
+                        })
+                    }
+                    _ => {
+                        harmo.field(
+                            mut v,
+                            "hf",
+                            harmo.FieldSpec {
+                                label: "HTTP headers"
+                                description: "Uncheck Authorization and hit Send to test live 401 handling."
+                            },
+                            t,
+                        ) { mut v =>
+                            for i in 0..3u64 {
+                                harmo.checkbox(
+                                    mut v,
+                                    "hd-${i}",
+                                    harmo.CheckboxSpec { label: HEADER_LABELS[i].clone(), state: s.headers_on[i] },
+                                    t,
+                                    .ToggleHeader(i),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        })
+
+        // Right: Live Response Inspector
+        v.col("resp-col", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
+            harmo.card(mut v, "resp-card", .Raised, t) { mut v =>
+                v.row("rh", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                    v.text("h", "Response", head_st)
+                    v.space()
+                    harmo.badge(
+                        mut v,
+                        "sb",
+                        s.last_status_text,
+                        if is_err { .Danger } else { .Success },
+                        t,
+                    )
+                })
+                harmo.tabs(mut v, "resp-tabs", RESP_TABS, RESP_TAB_W, s.resp_tab, t) { i => .SetRespTab(i) }
+
+                match s.resp_tab {
+                    1u64 => {
+                        v.col(
+                            "hdr-tbl",
+                            ui.Box {
+                                w: .Fill
+                                h: .Hug
+                                gap: 0.0
+                                style: v.style(ui.Style {
+                                    bg: .Some(t.bg)
+                                    border_w: 1.0
+                                    border: .Some(t.border)
+                                    radius: harmo.RADIUS
+                                    clip_children: true
+                                })
+                            },
+                            |mut v| {
+                                harmo.table_header(mut v, "th", RESP_HDR_NAMES, RESP_HDR_COLS, t)
+                                harmo.divider(mut v, "d1", t)
+                                harmo.table_row(mut v, "r1", RESP_HDR_COLS, harmo.TableRowSpec {}, t) { mut v =>
+                                    v.text_box("k", "content-type", .Fill, .Hug, mono_st)
+                                    v.text_box("v", "application/json; charset=utf-8", .Fill, .Hug, muted_st)
+                                }
+                                harmo.divider(mut v, "d2", t)
+                                harmo.table_row(mut v, "r2", RESP_HDR_COLS, harmo.TableRowSpec {}, t) { mut v =>
+                                    v.text_box("k", "x-request-id", .Fill, .Hug, mono_st)
+                                    v.text_box("v", "req_019b${s.req_count}f4a", .Fill, .Hug, muted_st)
+                                }
+                                harmo.divider(mut v, "d3", t)
+                                harmo.table_row(mut v, "r3", RESP_HDR_COLS, harmo.TableRowSpec {}, t) { mut v =>
+                                    v.text_box("k", "x-ratelimit-remaining", .Fill, .Hug, mono_st)
+                                    v.text_box("v", "4998 / 5000", .Fill, .Hug, muted_st)
+                                }
+                            },
+                        )
+                    }
+                    2u64 => {
+                        let sla_segs: u64 = if s.last_latency_ms <= 20u64 { 4u64 } else if s.last_latency_ms <= 35u64 { 3u64 } else { 2u64 }
+                        let lat_ratio: f32 = ui.clamp01(s.last_latency_ms.to_f32() / 50.0)
+                        v.col("tim", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS }, |mut v| {
+                            v.text("l1", "Edge SLA budget (< 50 ms target)", muted_st)
+                            harmo.meter(mut v, "tm-seg", harmo.MeterSpec { segments: 4u64, filled: sla_segs, kind: .Success }, t)
+                            v.text("l2", "Normalized response latency (${s.last_latency_ms} ms / 50 ms)", muted_st)
+                            harmo.meter_bar(mut v, "tm-bar", lat_ratio, t)
+                            harmo.divider(mut v, "td", t)
+                            v.row("t1", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                                harmo.status(mut v, "s", "DNS + TLS 1.3 handshake", .Info, false, t)
+                                v.space()
+                                v.text("ms", "5 ms", mono_st)
+                            })
+                            v.row("t2", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                                harmo.status(mut v, "s", "Time to first byte (TTFB)", .Success, false, t)
+                                v.space()
+                                v.text("ms", "${s.last_latency_ms} ms", mono_st)
+                            })
+                        })
+                    }
+                    _ => {
+                        harmo.card(mut v, "json-box", .Tinted, t) { mut v =>
+                            v.text_box("json", s.last_body, .Fill, .Hug, mono_st)
+                        }
+                    }
+                }
+            }
+        })
+    })
+}
+
+priv fn matches_hist(h: HistoryEntry, lower_q: str, filter: u64) -> bool {
+    if filter == 1u64 && h.status_code >= 400u64 { return false }
+    if filter == 2u64 && h.status_code < 400u64 { return false }
+    if lower_q.len() == 0u64 { return true }
+    std.text.ascii_lower_str(h.url).contains(lower_q)
+        || std.text.ascii_lower_str(h.status_text).contains(lower_q)
+        || std.text.ascii_lower_str(h.env_label).contains(lower_q)
+}
+
+priv fn draw_history(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
+    let lower_q = std.text.ascii_lower_str(s.history_search.trim())
+    let shown: u64 = 0u64
+    for i in 0..s.history.len() {
+        if matches_hist(s.history[i], lower_q, s.history_filter) { shown += 1u64 }
+    }
+    let url_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MONO)
+        color: .Some(t.text)
+    })
+    let lat_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_MONO)
+        color: .Some(t.text_tertiary)
+    })
+
+    harmo.section(
+        mut v,
+        "hist-sec",
+        harmo.SectionSpec {
+            title: "Execution log"
+            description: "Click any recorded request to reload its endpoint and replay it in the Workbench."
+        },
+        t,
+        |mut v| {
+            harmo.badge(mut v, "hc", "${shown} logged", .Neutral, t)
+            harmo.button(
+                mut v,
+                "clr",
+                "Clear history",
+                harmo.ButtonSpec { variant: .Secondary, size: .Small, destructive: true, disabled: s.history.len() == 0u64 },
+                t,
+                .RequestClearHistory,
+            )
+        },
+        |mut v| {
+            v.row("hbar", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                v.col("hs", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                    harmo.search_input(
+                        mut v,
+                        "hq",
+                        harmo.SearchSpec { placeholder: "Filter by URL, status, or environment...", value: s.history_search.clone() },
+                        t,
+                        .ClearHistorySearch,
+                        |move txt| .SetHistorySearch(move txt),
+                    )
+                })
+                harmo.segmented(mut v, "hf", HIST_FILTERS, s.history_filter, .Small, t) { i => .SetHistoryFilter(i) }
+            })
+
+            if shown == 0u64 {
+                harmo.empty_state_with_action(
+                    mut v,
+                    "h-empty",
+                    harmo.EmptyStateSpec {
+                        icon: .Search
+                        title: "No requests recorded"
+                        description: "Execute a request from the Workbench to capture live latency, headers, and status codes."
+                        action_label: "Send request now"
+                    },
+                    t,
+                    .SendRequest,
+                )
+            } else {
+                v.col(
+                    "h-table",
+                    ui.Box {
+                        w: .Fill
+                        h: .Hug
+                        gap: 0.0
+                        style: v.style(ui.Style {
+                            bg: .Some(t.bg)
+                            border_w: 1.0
+                            border: .Some(t.border)
+                            radius: harmo.RADIUS
+                            clip_children: true
+                        })
+                    },
+                    |mut v| {
+                        harmo.table_header(mut v, "th", HIST_HEADERS, HIST_COLS, t)
+                        for i in 0..s.history.len() {
+                            let idx = s.history.len() - 1u64 - i
+                            if !matches_hist(s.history[idx], lower_q, s.history_filter) { continue }
+                            let h = s.history[idx]
+                            harmo.divider(mut v, "hd-${h.id}", t)
+                            v.col_ix(h.id, ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                                v.on_click(.ReplayHistory(h.id))
+                                harmo.table_row(mut v, "row", HIST_COLS, harmo.TableRowSpec { interactive: true }, t) { mut v =>
+                                    harmo.badge(mut v, "m", method_short(h.method), method_tone(h.method), t)
+                                    v.text_box("u", h.url, .Fill, .Hug, url_st)
+                                    harmo.status(
+                                        mut v,
+                                        "st",
+                                        h.status_text,
+                                        if h.status_code >= 400u64 { .Error } else { .Success },
+                                        false,
+                                        t,
+                                    )
+                                    v.text_box("l", "${h.latency_ms} ms", .Fill, .Hug, lat_st)
+                                    harmo.tag(mut v, "e", h.env_label, .None, t)
+                                }
+                            })
+                        }
+                    },
+                )
+            }
+        },
+    )
+}
+
+priv fn draw_settings(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
+    let head_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_BASE, ui.FACE_MEDIUM)
+        color: .Some(t.text)
+    })
+    let timeout_err: str = if s.timeout_ms.trim().len() == 0u64 {
+        "Timeout in milliseconds is required."
+    } else {
+        ""
+    }
+    v.row("sg", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Start }, |mut v| {
+        v.col("sl", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+            harmo.card(mut v, "pcard", .Raised, t) { mut v =>
+                v.text("h", "HTTP transport", head_st)
+                harmo.divider(mut v, "d0", t)
+                for i in 0..4u64 {
+                    if i > 0u64 { harmo.divider(mut v, "pd-${i}", t) }
+                    harmo.setting_switch(
+                        mut v,
+                        "pf-${i}",
+                        harmo.SettingSpec {
+                            title: PREF_TITLES[i].clone()
+                            description: PREF_DESCS[i].clone()
+                            checked: s.prefs[i]
+                        },
+                        t,
+                        .TogglePref(i),
+                    )
+                }
+            }
+        })
+        v.col("sr", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
+            harmo.card(mut v, "tcard", .Raised, t) { mut v =>
+                harmo.text_input(
+                    mut v,
+                    "to",
+                    harmo.InputSpec {
+                        label: "Request timeout (ms)"
+                        placeholder: "5000"
+                        value: s.timeout_ms.clone()
+                        description: "Aborts stalled requests cleanly after this duration."
+                        error: timeout_err
+                    },
+                    t,
+                    |move txt| .SetTimeoutMs(move txt),
+                )
+            }
+            harmo.card(mut v, "ecard", .Tinted, t) { mut v =>
+                v.row("eh", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                    v.text("h", "Active environment", head_st)
+                    v.space()
+                    harmo.badge(mut v, "eb", env_label(s.env), .Accent, t)
+                })
+                harmo.button(
+                    mut v,
+                    "open-env",
+                    "Manage environments",
+                    harmo.ButtonSpec { variant: .Secondary, size: .Small },
+                    t,
+                    .OpenEnvDrawer,
+                )
+            }
+        })
+    })
+}
+
+/// Renders one complete frame of the Harmo Relay API client.
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let t = harmo.Tokens.resolve(s.mode, s.accent)
+    let cmd = ui.Mods { cmd: true }
+    let eps = endpoints()
+
+    if !s.env_drawer_open && !s.clear_dialog_open {
+        v.key(.Char { ch: 't' }, cmd, .CycleMode)
+        v.key(.Char { ch: '[' }, cmd, .ToggleSidebar)
+        v.key(.Char { ch: 'e' }, cmd, .OpenEnvDrawer)
+        v.key(.Enter, cmd, .SendRequest)
+        v.key(.Char { ch: '1' }, cmd, .SetPage(.Workbench))
+        v.key(.Char { ch: '2' }, cmd, .SetPage(.History))
+        v.key(.Char { ch: '3' }, cmd, .SetPage(.Settings))
+    }
+
+    let muted_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
+        color: .Some(t.text_tertiary)
+    })
+    let body_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR)
+        color: .Some(t.text_secondary)
+    })
+
+    v.stack("frame", ui.Box.fill(), |mut v| {
+        v.row(
+            "shell",
+            ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: v.style(ui.Style { bg: .Some(t.bg) }) },
+            |mut v| {
+                harmo.sidebar(
+                    mut v,
+                    "sidebar",
+                    harmo.SidebarSpec {
+                        brand: "Relay"
+                        brand_mark: "R"
+                        collapsed: s.sidebar_collapsed
+                    },
+                    t,
+                    .ToggleSidebar,
+                ) { mut v =>
+                    harmo.sidebar_section_label(mut v, "sec-col", "Harmo Cloud API", s.sidebar_collapsed, t)
+                    for i in 0..4u64 {
+                        let ep = eps[i]
+                        harmo.sidebar_item(
+                            mut v,
+                            "ep-${i}",
+                            harmo.SidebarItemSpec {
+                                label: ep.name.clone()
+                                icon: .Layers
+                                badge: method_short(ep.method)
+                                active: (s.page is .Workbench) && s.active_endpoint == i
+                                collapsed: s.sidebar_collapsed
+                            },
+                            t,
+                            .SelectEndpoint(i),
+                        )
+                    }
+                    harmo.sidebar_section_label(mut v, "sec-tools", "Client", s.sidebar_collapsed, t)
+                    harmo.sidebar_item(
+                        mut v,
+                        "nav-hist",
+                        harmo.SidebarItemSpec {
+                            label: "History"
+                            icon: .Inbox
+                            badge: "${s.history.len()}"
+                            active: s.page is .History
+                            collapsed: s.sidebar_collapsed
+                        },
+                        t,
+                        .SetPage(.History),
+                    )
+                    harmo.sidebar_item(
+                        mut v,
+                        "nav-set",
+                        harmo.SidebarItemSpec {
+                            label: "Settings"
+                            icon: .Grid
+                            active: s.page is .Settings
+                            collapsed: s.sidebar_collapsed
+                        },
+                        t,
+                        .SetPage(.Settings),
+                    )
+                    v.spacer("push", .Fixed { pt: 0.0 }, .Fill)
+                    if !s.sidebar_collapsed {
+                        harmo.divider(mut v, "sb-d", t)
+                        v.row(
+                            "sb-env",
+                            ui.Box {
+                                w: .Fill
+                                h: .Hug
+                                gap: harmo.SPACE_2XS
+                                align: .Center
+                                style: v.style(ui.Style { pad: ui.Insets.xy(4.0, 4.0) })
+                            },
+                            |mut v| {
+                                harmo.status(mut v, "env-st", env_label(s.env), .Success, false, t)
+                                v.space()
+                                harmo.button(
+                                    mut v,
+                                    "env-ed",
+                                    "Switch",
+                                    harmo.ButtonSpec { variant: .Tertiary, size: .XSmall },
+                                    t,
+                                    .OpenEnvDrawer,
+                                )
+                            },
+                        )
+                    }
+                }
+
+                v.col(
+                    "page",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fill
+                        gap: harmo.SPACE_SM
+                        style: v.style(ui.Style { pad: ui.Insets.xy(harmo.SPACE_MD, harmo.SPACE_SM) })
+                    },
+                    |mut v| {
+                        v.row("header", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                            v.text(
+                                "title",
+                                page_title(s.page),
+                                v.style(ui.Style {
+                                    font: ui.Font.sized(harmo.FONT_LG, ui.FACE_BOLD)
+                                    color: .Some(t.text)
+                                }),
+                            )
+                            harmo.status(mut v, "tls", "TLS 1.3", .Info, true, t)
+                            v.space()
+                            harmo.accent_swatches(mut v, "accents", s.accent, t) { a => .SetAccent(a) }
+                            harmo.mode_picker(mut v, "mode", s.mode, t) { m => .SetMode(m) }
+                        })
+                        harmo.divider(mut v, "head-rule", t)
+
+                        v.scroll(
+                            "content",
+                            ui.Box {
+                                w: .Fill
+                                h: .Fill
+                                gap: harmo.SPACE_SM
+                                style: v.style(ui.Style { pad: ui.Insets { left: 2.0, top: 2.0, right: 2.0, bottom: 10.0 } })
+                            },
+                            |mut v| {
+                                match s.page {
+                                    .Workbench => draw_workbench(s, mut v, t)
+                                    .History => draw_history(s, mut v, t)
+                                    .Settings => draw_settings(s, mut v, t)
+                                }
+                            },
+                        )
+
+                        harmo.divider(mut v, "foot-rule", t)
+                        v.row("status-bar", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Center }, |mut v| {
+                            v.text(
+                                "meta",
+                                "HARMO RELAY · BLOOD GPU · ${s.mode.label()} / ${s.accent.label()}",
+                                v.style(ui.Style {
+                                    font: ui.Font.sized(harmo.FONT_3XS, ui.FACE_MONO)
+                                    color: .Some(t.text_tertiary)
+                                }),
+                            )
+                            v.space()
+                            v.row("hints", ui.Box { w: .Hug, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
+                                harmo.kbd(mut v, "ks", "^Enter", t)
+                                v.text("ls", "send", muted_st)
+                                harmo.kbd(mut v, "ke", "^E", t)
+                                v.text("le", "env", muted_st)
+                                harmo.kbd(mut v, "k1", "^1-3", t)
+                                v.text("l1", "views", muted_st)
+                                harmo.kbd(mut v, "kt", "^T", t)
+                                v.text("lt", "mode", muted_st)
+                            })
+                        })
+                    },
+                )
+            },
+        )
+
+        // Environments Right Drawer
+        harmo.drawer_with_footer(
+            mut v,
+            "env-drawer",
+            harmo.DrawerSpec { open: s.env_drawer_open, title: "Environments", width: 440.0 },
+            t,
+            .CloseEnvDrawer,
+            |mut v| {
+                harmo.field(
+                    mut v,
+                    "ef",
+                    harmo.FieldSpec {
+                        label: "Active target"
+                        description: "Updates the base URL across all saved collection endpoints."
+                    },
+                    t,
+                ) { mut v =>
+                    harmo.radio_group(mut v, "erg", ENV_RADIOS, env_idx(s.draft_env), t) { i => .SetDraftEnv(i) }
+                }
+                harmo.text_input(
+                    mut v,
+                    "burl",
+                    harmo.InputSpec {
+                        label: "BASE_URL"
+                        placeholder: "https://api.harmo.dev"
+                        value: s.draft_base_url.clone()
+                        error: s.draft_error.clone()
+                    },
+                    t,
+                    |move txt| .SetDraftBaseUrl(move txt),
+                )
+                harmo.text_input(
+                    mut v,
+                    "btok",
+                    harmo.InputSpec {
+                        label: "API_TOKEN"
+                        placeholder: "hrm_live_..."
+                        value: s.draft_token.clone()
+                        optional_label: "Secret"
+                    },
+                    t,
+                    |move txt| .SetDraftToken(move txt),
+                )
+            },
+            |mut v| {
+                harmo.button(mut v, "cancel", "Cancel", harmo.ButtonSpec { variant: .Secondary }, t, .CloseEnvDrawer)
+                harmo.button(mut v, "apply", "Apply environment", harmo.ButtonSpec { variant: .Primary }, t, .SaveEnv)
+            },
+        )
+
+        // Clear History Confirmation Dialog
+        harmo.dialog(
+            mut v,
+            "clear-dialog",
+            harmo.DialogSpec { open: s.clear_dialog_open, title: "Clear request history?" },
+            t,
+            .CloseDialog,
+        ) { mut v =>
+            v.text_box(
+                "desc",
+                "Removes all logged request entries from this session. Saved collection endpoints stay intact.",
+                .Fill,
+                .Hug,
+                body_st,
+            )
+            v.row(
+                "foot",
+                ui.Box {
+                    w: .Fill
+                    h: .Hug
+                    gap: harmo.SPACE_XS
+                    justify: .End
+                    style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } })
+                },
+                |mut v| {
+                    harmo.button(mut v, "keep", "Cancel", harmo.ButtonSpec { variant: .Secondary }, t, .CloseDialog)
+                    harmo.button(
+                        mut v,
+                        "confirm",
+                        "Clear history",
+                        harmo.ButtonSpec { variant: .Primary, destructive: true },
+                        t,
+                        .ConfirmClearHistory,
+                    )
+                },
+            )
+        }
+
+        harmo.toaster(
+            mut v,
+            "toaster",
+            s.toasts.view_of(),
+            s.toast_hovered,
+            t,
+            .Noop,
+            |h| .SetToastHovered(h),
+            |id| .DismissToast(id),
+        )
+    })
+}
+
+priv fn push_toast(mut s: Model, mut cmds: ui.Cmds<Msg>, kind: harmo.StatusKind, title: str, desc: str) {
+    s.toast_seq += 1u64
+    let id = s.toast_seq
+    loop {
+        if s.toasts.len() < 5u64 { break }
+        s.toasts.drop_front(1u64)
+    }
+    s.toasts.push(harmo.ToastEntry { id, kind, title: title.clone(), description: desc.clone() })
+    cmds.after(std.time.millis(4000), .AutoDismissToast(id))
+}
+
+priv fn remove_toast(mut s: Model, id: u64) {
+    for i in 0..s.toasts.len() {
+        if s.toasts[i].id == id {
+            let _ = s.toasts.try_remove(i)
+            break
+        }
+    }
+    if s.toasts.len() == 0u64 { s.toast_hovered = false }
+}
+
+priv fn apply_mode(mut s: Model, m: harmo.Mode) {
+    s.mode = m
+    if !s.user_picked_accent {
+        if m is .Blood { s.accent = .Red }
+        else if m is .Light && s.accent is .Red { s.accent = .Purple }
+    }
+}
+
+priv fn toggle_check(c: harmo.CheckState) -> harmo.CheckState {
+    match c {
+        .Checked => .Unchecked
+        .Unchecked | .Indeterminate => .Checked
+    }
+}
+
+priv fn execute_active_request(mut s: Model, mut cmds: ui.Cmds<Msg>) {
+    let eps = endpoints()
+    let ep_idx = if s.active_endpoint < 4u64 { s.active_endpoint } else { 0u64 }
+    let ep = eps[ep_idx]
+    let auth_ok = !(s.headers_on[0] is .Unchecked) && s.auth_mode != 2u64 && s.api_token.trim().len() > 0u64
+
+    s.req_count += 1u64
+    let env_bump: u64 = match s.env {
+        .Production => 0u64
+        .Staging => 9u64
+        .Localhost => 0u64
+    }
+    let lat: u64 = if s.env is .Localhost { 3u64 } else { ep.latency_ms + env_bump }
+
+    if !auth_ok {
+        s.last_status_code = 401u64
+        s.last_status_text = "401 Unauthorized"
+        s.last_latency_ms = lat
+        s.last_size = "142 B"
+        s.last_body = "{\n  \"error\": \"unauthorized\",\n  \"message\": \"Missing Authorization header or Bearer token.\"\n}"
+        push_toast(mut s, mut cmds, .Error, "401 Unauthorized", "${method_short(s.method)} ${s.url} rejected.")
+    } else {
+        let (code, text) = match s.method {
+            .Post => (201u64, "201 Created")
+            _ => (200u64, "200 OK")
+        }
+        s.last_status_code = code
+        s.last_status_text = text.clone()
+        s.last_latency_ms = lat
+        s.last_size = ep.size_label.clone()
+        s.last_body = ep.resp_json.clone()
+        push_toast(mut s, mut cmds, .Success, "${text} (${lat} ms)", "${method_short(s.method)} ${s.url}")
+    }
+
+    if s.prefs[3] {
+        let hid = s.history_seq
+        s.history_seq += 1u64
+        s.history.push(HistoryEntry {
+            id: hid
+            endpoint_idx: ep_idx
+            method: s.method
+            url: s.url.clone()
+            status_code: s.last_status_code
+            status_text: s.last_status_text.clone()
+            latency_ms: s.last_latency_ms
+            env_label: env_label(s.env)
+        })
+    }
+}
+
+/// Pure Elm-style state reducer for the Harmo Relay API client.
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Noop => {}
+        .SetMode(m) => apply_mode(mut s, m)
+        .CycleMode => {
+            let next = s.mode.next()
+            apply_mode(mut s, next)
+        }
+        .SetAccent(a) => {
+            s.accent = a
+            s.user_picked_accent = true
+        }
+        .SetPage(p) => s.page = p
+        .ToggleSidebar => s.sidebar_collapsed = !s.sidebar_collapsed
+        .SelectEndpoint(i) => {
+            if i < 4u64 {
+                let eps = endpoints()
+                let ep = eps[i]
+                s.page = .Workbench
+                s.active_endpoint = i
+                s.method = ep.method
+                s.url = "${s.base_url}${ep.path}"
+                s.body_text = ep.sample_body.clone()
+                s.last_body = ep.resp_json.clone()
+                s.last_latency_ms = ep.latency_ms
+                s.last_size = ep.size_label.clone()
+                s.last_status_code = 200u64
+                s.last_status_text = "200 OK"
+            }
+        }
+        .SetMethod(i) => s.method = method_from_idx(i)
+        .SetUrl(u) => s.url = move u
+        .SetReqTab(i) => s.req_tab = i
+        .SetRespTab(i) => s.resp_tab = i
+        .SetBodyFormat(i) => s.body_format = i
+        .SetBodyText(b) => s.body_text = move b
+        .SetAuthMode(i) => s.auth_mode = i
+        .SetToken(tok) => s.api_token = move tok
+        .ToggleHeader(i) => {
+            if i < 3u64 { s.headers_on[i] = toggle_check(s.headers_on[i]) }
+        }
+        .ToggleParam(i) => {
+            if i < 3u64 { s.params_on[i] = toggle_check(s.params_on[i]) }
+        }
+        .SendRequest => {
+            s.page = .Workbench
+            execute_active_request(mut s, mut cmds)
+        }
+        .FixAuthAndResend => {
+            s.headers_on[0] = .Checked
+            if s.auth_mode == 2u64 { s.auth_mode = 0u64 }
+            if s.api_token.trim().len() == 0u64 { s.api_token = "hrm_live_9f82a4c1d0e7" }
+            execute_active_request(mut s, mut cmds)
+        }
+        .OpenEnvDrawer => {
+            s.env_drawer_open = true
+            s.draft_env = s.env
+            s.draft_base_url = s.base_url.clone()
+            s.draft_token = s.api_token.clone()
+            s.draft_error = ""
+        }
+        .CloseEnvDrawer => {
+            s.env_drawer_open = false
+            s.draft_error = ""
+        }
+        .SetDraftEnv(i) => {
+            let e = env_from_idx(i)
+            s.draft_env = e
+            s.draft_base_url = env_default_url(e)
+            s.draft_error = ""
+        }
+        .SetDraftBaseUrl(u) => {
+            s.draft_base_url = move u
+            if s.draft_base_url.trim().len() > 0u64 { s.draft_error = "" }
+        }
+        .SetDraftToken(tok) => s.draft_token = move tok
+        .SaveEnv => {
+            if !s.env_drawer_open { return move cmds }
+            let base = s.draft_base_url.trim()
+            if base.len() == 0u64 || !base.contains("://") {
+                s.draft_error = "Enter a valid base URL including http:// or https://."
+                return move cmds
+            }
+            let eps = endpoints()
+            let ep_idx = if s.active_endpoint < 4u64 { s.active_endpoint } else { 0u64 }
+            s.env = s.draft_env
+            s.base_url = base.clone()
+            s.api_token = s.draft_token.clone()
+            s.url = "${base}${eps[ep_idx].path}"
+            s.env_drawer_open = false
+            push_toast(mut s, mut cmds, .Info, "Environment updated", "Switched active target to ${env_label(s.env)}.")
+        }
+        .SetHistorySearch(q) => s.history_search = move q
+        .ClearHistorySearch => s.history_search = ""
+        .SetHistoryFilter(f) => s.history_filter = f
+        .ReplayHistory(id) => {
+            for i in 0..s.history.len() {
+                if s.history[i].id == id {
+                    s.page = .Workbench
+                    s.active_endpoint = s.history[i].endpoint_idx
+                    s.method = s.history[i].method
+                    s.url = s.history[i].url.clone()
+                    execute_active_request(mut s, mut cmds)
+                    break
+                }
+            }
+        }
+        .RequestClearHistory => {
+            if s.history.len() > 0u64 { s.clear_dialog_open = true }
+        }
+        .CloseDialog => s.clear_dialog_open = false
+        .ConfirmClearHistory => {
+            if !s.clear_dialog_open { return move cmds }
+            s.clear_dialog_open = false
+            s.history = []
+            push_toast(mut s, mut cmds, .Warning, "History cleared", "Removed all session request logs.")
+        }
+        .TogglePref(i) => {
+            if i < 4u64 { s.prefs[i] = !s.prefs[i] }
+        }
+        .SetTimeoutMs(ms) => s.timeout_ms = move ms
+        .SetToastHovered(h) => s.toast_hovered = h
+        .AutoDismissToast(id) => {
+            if s.toast_hovered {
+                cmds.after(std.time.millis(1200), .AutoDismissToast(id))
+            } else {
+                remove_toast(mut s, id)
+            }
+        }
+        .DismissToast(id) => remove_toast(mut s, id)
+    }
+    move cmds
+}
