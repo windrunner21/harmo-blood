@@ -1,20 +1,25 @@
 # harmo-blood
 
-Native GPU-accelerated desktop UI components for [Blood](https://blood-lang.org),
-built on [Harmo](https://harmo-ui.com)'s design system.
+**Calm, WCAG AA native desktop UI for [Blood](https://blood-lang.org)** — built on [Harmo](https://harmo-ui.com)'s design system.
 
-Every measure, radius, golden-ratio spacing step (`6, 10, 16, 26, 42 pt`),
-120fps spring transition, GPU vector stroke icon, and WCAG AA OKLCH color token
-mirrors `@harmo-ui/css` 1-to-1 — compiled straight to a standalone native
-executable on **Vulkan (Linux)**, **Metal (macOS)**, and **D3D12 (Windows)**
-with zero Electron and zero WebView.
+Ship Linear-, Mail-, and Postman-grade GPU desktop apps as **~1.6 MB native binaries** on **Vulkan (Linux)**, **Metal (macOS)**, and **D3D12 (Windows)** — with zero Electron, zero WebView, and zero `unsafe`.
 
-Includes **Light**, **Dark**, and **Blood Edition** — styled directly from
-Blood's official `ui.tokens` slate (`#0F1216` / `#15191E`) and Blood crimson
-(`#C52B30` / `#E8605B`) palette, verified for WCAG AA contrast across every
-text and control pair.
+Every measure, radius, golden-ratio spacing step (`6, 10, 16, 26, 42 pt`), 120fps spring transition, analytic SDF vector icon, and WCAG AA OKLCH color token mirrors [`@harmo-ui/css`](https://github.com/windrunner21/harmo) 1-to-1, plus **Blood Edition** calibrated directly from Blood's official `ui.tokens` slate (`#0F1216` / `#15191E`) and crimson (`#C52B30` / `#E8605B`) palette.
 
-> **Status:** Early development (`v0.1.0`), pinned to Blood toolchain `0.0.22`.
+> **Status:** Early Preview (`v0.1.0`), pinned to Blood toolchain `0.0.22`.
+
+## Three native desktop apps · 1.6 MB each
+
+All three demos are built strictly over `pkg/harmo` (`caps: []`, zero `blood lint` findings, strict zero-overlap layout lint across desktop and narrow viewports):
+
+### Harmo Linear — Issue Tracker (`Blood Edition`)
+![Harmo Linear running natively in Blood Edition](assets/linear-blood.png)
+
+### Harmo Mail — Keyboard-First Mail Client (`Harmo Light`)
+![Harmo Mail running natively in Harmo Light mode](assets/mail-light.png)
+
+### Harmo Relay — API & Devtools Client (`Harmo Dark`)
+![Harmo Relay running natively in Harmo Dark mode](assets/relay-dark.png)
 
 ## Quick start
 
@@ -95,8 +100,8 @@ pub fn main() -> u8 {
 | Demo | Command | Highlights |
 | --- | --- | --- |
 | **Linear** (Issue Tracker) | `./scripts/run-native.sh linear` | Blood Edition default · 220pt calm sidebar, single 44pt view header, full-bleed grouped status list (`In Progress`/`In Review`/`Todo`/collapsible `Done`) with SDF status rings & 3-bar priority glyphs, inline full-pane Issue Detail with instant click-to-expand property rail, New Issue Drawer, clickable Inbox & clean 72pt Cycle header |
-| **Mail** (Superhuman-style) | `./scripts/run-native.sh mail` | Light mode default · Full-bleed 3-pane layout: 56pt icon rail, 336pt Split Inbox (`Primary`/`Updates`/`Newsletters`) with uniform 80pt `text_fit` rows, airy centered 640pt reader (`ui.FACE_USER` reading font), click-to-expand multi-line Quick Reply & in-pane Compose |
-| **Relay** (API & Devtools) | `./scripts/run-native.sh api` | Dark mode default · Full-width 52pt unified URL bar (`[ Method \| URL \| Send ]`), 248pt colored method tree (`Requests`/`History`), equal split Request\|Response panes with live query-param URL builder, real `401 Unauthorized` auth toggle, 32pt inline status/latency/byte strip, line-numbered syntax-colored JSON, Environments Drawer & 28pt devtools footer |
+| **Mail** (Superhuman-style) | `./scripts/run-native.sh mail` | Light mode default · Full-bleed 3-pane layout: 56pt icon rail, 336pt Split Inbox (`Primary`/`Updates`/`Newsletters`) with uniform 84pt `text_fit` rows, airy 640pt reader (`ui.FACE_USER` reading font), click-to-expand multi-line Quick Reply & in-pane Compose |
+| **Relay** (API & Devtools) | `./scripts/run-native.sh api` | Dark mode default · Full-width 54pt unified URL bar (`[ Method \| URL \| Send ]`), 248pt colored method tree (`Requests`/`History`), equal split Request\|Response panes with live query-param URL builder, real `401 Unauthorized` auth toggle, aligned 34pt header & response metadata strips, line-numbered syntax-colored JSON, Environments Drawer & 28pt devtools footer |
 
 ```sh
 ./scripts/check.sh                # blood check + blood lint (0 findings) + strict layout-lint tests
@@ -157,10 +162,10 @@ pkg/harmo/                   Pure reusable UI library (`name: "harmo"`, `caps: [
   icons.blood                GPU vector SDF stroke icons (`v.canvas_static`)
   runner.blood               `harmo.run_with` / `harmo.run` native desktop loop
   actions.blood              Button, IconButton, CloseButton
-  inputs.blood               Field, TextInput, SearchInput, Checkbox, Radio, Switch, SettingSwitch
+  inputs.blood               Field, TextInput, TextArea, SearchInput, Checkbox, Radio, Switch, SettingSwitch
   navigation.blood           Tabs, Segmented, SegmentedSliding, collapsible Sidebar
   surfaces.blood             Card, Section, Divider, StatGroup/StatTile, EmptyState
-  display.blood              Status, Tag, Badge, Kbd, Avatar, Table
+  display.blood              Status, Tag, Badge, Kbd, Avatar, Table, TableCell, text_fit
   feedback.blood             Meter, MeterBar, Banner, Sonner-style stacked Toaster
   overlays.blood             Dialog, Drawer, DrawerWithFooter
   controls.blood             Accent swatches, Mode picker
@@ -169,6 +174,7 @@ examples/
   linear/                    Linear-style native Issue Tracker (Blood Edition default)
   mail/                      Superhuman-style keyboard-first Mail client (Light mode default)
   api/                       Relay Bruno/Postman-style API & Devtools client (Dark mode default)
+assets/                      Native Vulkan release screenshots (`linear-blood`, `mail-light`, `relay-dark`)
 scripts/                     check.sh, build-native.sh, run-native.sh, blood-cc, generate-tokens.ts
 CHANGELOG.md                 Release notes
 ```
