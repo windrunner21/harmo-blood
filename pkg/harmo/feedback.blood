@@ -202,9 +202,7 @@ pub fn toaster<Msg: std.Clone>(
     let n = items.len()
     let expanded = n > 1u64 && hovered
 
-    let target_deck_h: f32 = if n == 0u64 {
-        1.0
-    } else if n == 1u64 {
+    let target_deck_h: f32 = if n <= 1u64 {
         slot_h
     } else if expanded {
         slot_h * n.to_f32() + toast_gap * (n - 1u64).to_f32()
@@ -229,6 +227,14 @@ pub fn toaster<Msg: std.Clone>(
         |mut v| {
             let deck_h = ui.nonneg_f32(v.spring("h", target_deck_h, MOTION_TOAST))
             let passthrough_st = v.style(ui.Style { overlay: true, blocks_input: false })
+            let toast_slot_st = v.style(ui.Style {
+                overlay: true
+                blocks_input: false
+                fade_enter: true
+                fade_exit: true
+                enter_dy: 48.0
+                transition: .Curve(MOTION_TOAST.enter)
+            })
 
             v.stack(
                 "deck",
@@ -284,7 +290,7 @@ pub fn toaster<Msg: std.Clone>(
                                 h: .Fill
                                 justify: .End
                                 align: .Center
-                                style: passthrough_st
+                                style: toast_slot_st
                             },
                             |mut v| {
                                 let lift = ui.nonneg_f32(v.spring("ty", target_lift, MOTION_TOAST))
@@ -333,9 +339,6 @@ pub fn toaster<Msg: std.Clone>(
                                                     shadow_alpha: t.shadow_alpha_sm
                                                     opacity: card_op
                                                     clip_children: collapsed_back
-                                                    fade_enter: true
-                                                    fade_exit: true
-                                                    enter_dy: 32.0
                                                 })
                                             },
                                             |mut v| {

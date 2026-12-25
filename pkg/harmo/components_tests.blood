@@ -13,6 +13,7 @@ priv enum KitMsg {
     SetAccent(Accent)
     SetMode(Mode)
     SetToastHover(bool)
+    PushToast
     Dismiss(u64)
 }
 
@@ -45,6 +46,7 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
     let t = Tokens.resolve(s.mode, s.accent)
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true }, .ToggleDrawer)
     v.key(.Char { ch: 'm' }, ui.Mods { cmd: true }, .ToggleDialog)
+    v.key(.Char { ch: 'p' }, ui.Mods { cmd: true }, .PushToast)
     v.stack("root", ui.Box.fill(), |mut v| {
         v.row(
             "shell",
@@ -266,9 +268,34 @@ priv fn on_kit(mut s: KitState, move msg: KitMsg, move cmds: ui.Cmds<KitMsg>) ->
         .SetAccent(a) => s.accent = a
         .SetMode(m) => s.mode = m
         .SetToastHover(h) => s.toast_hovered = h
-        .Dismiss(_) => {}
+        .PushToast => {
+            let next_id = s.toasts.len() + 1u64
+            s.toasts.push(ToastEntry {
+                id: next_id
+                kind: .Success
+                title: "Changes published"
+                description: "Workspace rules are live."
+            })
+        }
+        .Dismiss(id) => {
+            for i in 0..s.toasts.len() {
+                if s.toasts[i].id == id {
+                    let _ = s.toasts.try_remove(i)
+                    break
+                }
+            }
+        }
     }
     move cmds
+}
+
+priv fn find_node_alpha(scene: ui.Scene<KitMsg>, id: ui.Id) -> Option<f32> {
+    let d = scene.slab.v.decl
+    let s = scene.slab.shown
+    for i in 0..d.len() {
+        if d.id[i] == id { return .Some(s.alpha[i]) }
+    }
+    .None
 }
 
 priv fn find_node_rect(scene: ui.Scene<KitMsg>, id: ui.Id) -> Option<ui.Rect> {
@@ -522,4 +549,47 @@ test "narrow 380x640 viewport dialog, drawer, toaster, empty state, and empty/oo
     let _ = scene.step_with(s3, mut sh, ui.OutlineText { advance: 7.5 }, draw_narrow_edges)
     let f3 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
     assert f3.len() == 0u64
+}
+
+test "first toast smoothly slides up and fades in over 400ms instead of popping in" {
+    let sh = ui.Window.headless(.Dark)
+    let state = KitState {}
+    let scene = ui.Scene.open<KitMsg>(256u64, 1280.0, 820.0)
+    let card_id = ui.Id.root()
+        .child("root")
+        .child("tst")
+        .child("deck")
+        .index(1u64)
+        .child("pos")
+        .child("card")
+
+    // Frame 0: empty toaster mounts `"deck"` so subsequent toast 1 has an existing parent
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    assert find_node_rect(scene, card_id) is .None
+
+    // Push first toast via keyboard shortcut (message frame triggers enter_dy + fade_enter)
+    scene.input_with(mut state, .Key { key: .Char { ch: 'p' }, mods: ui.Mods { cmd: true } }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    let .Some(r0) = find_node_rect(scene, card_id) else { assert false; return }
+    let .Some(a0) = find_node_alpha(scene, card_id) else { assert false; return }
+    assert a0 < 0.05
+
+    // Mid-animation (~110ms): visibly gliding upward and fading in
+    scene.input_with(mut state, .Tick { now_ns: 110_000_000u64 }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    let .Some(r_mid) = find_node_rect(scene, card_id) else { assert false; return }
+    let .Some(a_mid) = find_node_alpha(scene, card_id) else { assert false; return }
+    assert r_mid.y < r0.y - 5.0
+    assert a_mid > 0.15 && a_mid < 0.98
+
+    // Settled (~700ms): landed cleanly ~48pt higher than start at full opacity
+    scene.input_with(mut state, .Tick { now_ns: 700_000_000u64 }, draw_kit, on_kit)
+    let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
+    let .Some(r_end) = find_node_rect(scene, card_id) else { assert false; return }
+    let .Some(a_end) = find_node_alpha(scene, card_id) else { assert false; return }
+    assert r0.y - r_end.y >= 46.0
+    assert r_mid.y > r_end.y + 5.0
+    assert a_end >= 0.99
+    let f_end = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+    assert f_end.len() == 0u64
 }
