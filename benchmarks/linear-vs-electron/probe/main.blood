@@ -1,0 +1,23 @@
+// First-frame cold-start benchmark probe for Harmo Linear.
+// Opens the live GPU window, loads Noto Sans, lays out and presents frame 1, then closes cleanly.
+namespace harmo.linear.probe
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        let sh = ui.Window.open(
+            1240.0,
+            800.0,
+            "Linear — Native Issue Tracker",
+            .Dark,
+            ui.SurfaceMode.Standard { min_w_pt: 960.0, min_h_pt: 580.0 },
+        )
+        if !sh.is_open() { return 2u8 }
+        defer sh.close()
+        let _ = sh.font(ui.FACE_USER, "Noto Sans", 0u8)
+        let scene = ui.Scene.open<harmo.linear.Msg>(256u64, 1240.0, 800.0)
+        let state = harmo.linear.Model.seed()
+        let kind = scene.step_host_with(state, mut sh, harmo.linear.draw)
+        let _ = sh.present(mut scene, kind, false)
+        0u8
+    }
+}

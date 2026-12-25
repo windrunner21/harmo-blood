@@ -1,0 +1,24 @@
+/// First-frame cold-start probe for benchmarking `harmo.linear` against Electron.
+Package {
+    name: "harmo.linear.probe"
+    version: "0.1.0"
+    entry: "harmo.linear.probe.main"
+    caps: []
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep { name: "harmo" }
+        Dep { name: "harmo.linear" }
+    ]
+    batches: [
+        Batch {
+            name: "harmo.linear.probe"
+            marks: [.Leaf]
+            include: ["benchmarks/linear-vs-electron/probe/*.blood"]
+        }
+    ]
+}

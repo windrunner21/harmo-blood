@@ -2,4 +2,6 @@
 .deps/
 dist/
 vendor/
+benchmarks/**/node_modules/
+benchmarks/**/bun.lock
 .DS_Store

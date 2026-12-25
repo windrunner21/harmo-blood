@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Linear — Electron Benchmark Twin</title>
+    <link rel="stylesheet" href="./node_modules/@harmo-ui/css/dist/index.css" />
+    <link rel="stylesheet" href="./node_modules/@harmo-ui/css/dist/base.css" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --harmo-color-background: #0f1216;
+        --harmo-color-background-secondary: #15191e;
+        --harmo-color-background-hover: #1d2229;
+        --harmo-color-border: #252a33;
+        --harmo-color-text: #eceef2;
+        --harmo-color-text-secondary: #9aa2b0;
+        --harmo-color-text-tertiary: #6d7686;
+        --harmo-color-primary: #e8605b;
+        --harmo-color-primary-tint: #2c1719;
+        --harmo-color-primary-fill: #c52b30;
+        --harmo-color-primary-fill-hover: #b22429;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; overflow: hidden; }
+      .shell { display: flex; height: 100vh; background: var(--harmo-color-background); }
+      .rail {
+        width: 220px; flex: none; padding: 16px; display: flex; flex-direction: column; gap: 4px;
+        border-right: 1px solid var(--harmo-color-border); background: var(--harmo-color-background);
+      }
+      .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-weight: 600; font-size: 14px; }
+      .mark {
+        width: 22px; height: 22px; border-radius: 5px; background: var(--harmo-color-primary-fill);
+        color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700;
+      }
+      .sec-lbl { font-size: 11px; color: var(--harmo-color-text-tertiary); padding: 6px 8px 4px; }
+      .nav-item {
+        display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 10px;
+        border-radius: 6px; font-size: 13px; color: var(--harmo-color-text-secondary); cursor: pointer;
+        border: 0; background: transparent; width: 100%; text-align: left;
+      }
+      .nav-item:hover { background: var(--harmo-color-background-hover); color: var(--harmo-color-text); }
+      .nav-item[aria-current="page"] { background: var(--harmo-color-primary-tint); color: var(--harmo-color-primary); font-weight: 500; }
+      .nav-spacer { flex: 1; }
+      .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+      .head {
+        height: 44px; padding: 0 20px; display: flex; align-items: center; gap: 12px;
+        border-bottom: 1px solid var(--harmo-color-border);
+      }
+      .head-title { font-size: 14px; font-weight: 500; }
+      .head-spacer { flex: 1; }
+      .list { flex: 1; overflow-y: auto; }
+      .grp {
+        height: 32px; padding: 0 20px; display: flex; align-items: center; gap: 8px;
+        background: var(--harmo-color-background-secondary);
+        border-bottom: 1px solid var(--harmo-color-border);
+        font-size: 13px; font-weight: 500; cursor: pointer;
+      }
+      .grp-cnt { font-size: 12px; color: var(--harmo-color-text-tertiary); font-weight: 400; }
+      .row {
+        height: 40px; padding: 0 20px; display: flex; align-items: center; gap: 10px;
+        border-bottom: 1px solid var(--harmo-color-border); font-size: 14px;
+      }
+      .row:hover { background: var(--harmo-color-background-hover); }
+      .key { width: 62px; font-family: ui-monospace, monospace; font-size: 12px; color: var(--harmo-color-text-tertiary); }
+      .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lbl { width: 76px; text-align: right; font-size: 12px; color: var(--harmo-color-text-secondary); }
+      .dot { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid currentColor; flex: none; }
+      .av {
+        width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+        font-size: 9px; font-weight: 600; background: var(--harmo-color-primary-tint); color: var(--harmo-color-primary);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="rail">
+        <div class="brand"><span class="mark">L</span>Linear</div>
+        <div class="sec-lbl">Workspace</div>
+        <button class="nav-item" type="button">Inbox <span class="hbadge">3</span></button>
+        <button class="nav-item" type="button" aria-current="page">Issues</button>
+        <button class="nav-item" type="button">Cycle 14</button>
+        <div class="nav-spacer"></div>
+        <button class="nav-item" type="button">Settings</button>
+      </aside>
+
+      <main class="main">
+        <header class="head">
+          <span class="head-title">Issues</span>
+          <div class="hsegmented" data-size="small" role="radiogroup" aria-label="Scope">
+            <label class="hsegmented-option"><input type="radio" name="scope" checked /><span>All</span></label>
+            <label class="hsegmented-option"><input type="radio" name="scope" /><span>Mine</span></label>
+          </div>
+          <div class="head-spacer"></div>
+          <button class="hbutton" data-size="small" type="button"><span class="hbutton-label">+ New</span></button>
+        </header>
+
+        <section class="list" aria-label="Issues">
+          <div class="grp"><span class="dot" style="color:#e58d3d"></span>In Progress <span class="grp-cnt">2</span></div>
+          <div class="row"><span class="dot" style="color:#e58d3d"></span><span class="key">HRM-101</span><span class="title">Sync Wayland fractional scale on monitor switch</span><span class="lbl">Renderer</span><span class="av">IH</span></div>
+          <div class="row"><span class="dot" style="color:#e58d3d"></span><span class="key">HRM-106</span><span class="title">Cache HarfBuzz glyph shaping for static table headers</span><span class="lbl">Perf</span><span class="av">IH</span></div>
+
+          <div class="grp"><span class="dot" style="color:#2faedc"></span>In Review <span class="grp-cnt">1</span></div>
+          <div class="row"><span class="dot" style="color:#2faedc"></span><span class="key">HRM-103</span><span class="title">Audit Blood edition WCAG AA contrast pairs</span><span class="lbl">Tokens</span><span class="av">AK</span></div>
+
+          <div class="grp"><span class="dot" style="color:#6d7686"></span>Todo <span class="grp-cnt">1</span></div>
+          <div class="row"><span class="dot" style="color:#6d7686"></span><span class="key">HRM-104</span><span class="title">Keyboard navigation for segmented control groups</span><span class="lbl">A11y</span><span class="av">DL</span></div>
+
+          <div class="grp"><span class="dot" style="color:#6db359"></span>Done <span class="grp-cnt">2</span></div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./node_modules/@harmo-ui/js/dist/harmo.min.js"></script>
+    <script>
+      if (window.Harmo && window.Harmo.initHarmo) {
+        window.Harmo.initHarmo();
+      }
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          window.harmoBench?.firstFrame();
+        });
+      });
+    </script>
+  </body>
+</html>
