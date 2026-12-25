@@ -1,14 +1,14 @@
-// Harmo action controls: Button (Primary/Secondary/Tertiary, Default/Small,
-// Destructive, Disabled, Fill) and CloseButton for overlays.
+// Harmo action controls: Button (Primary/Secondary/Tertiary, Default/Small/XSmall,
+// Destructive, Disabled, Fill, FilledHover), IconButton, and CloseButton for overlays.
 namespace harmo
 
 /// Visual emphasis level of a Harmo Button.
 @derive(Copy, Eq, Show)
 pub enum ButtonVariant { Primary, Secondary, Tertiary }
 
-/// Vertical sizing tier of a Harmo Button (34 pt default, 29 pt small).
+/// Vertical sizing tier of a Harmo Button (34 pt default, 29 pt small, 24 pt xsmall).
 @derive(Copy, Eq, Show)
-pub enum ButtonSize { Default, Small }
+pub enum ButtonSize { Default, Small, XSmall }
 
 /// Configuration for `harmo.button`.
 @derive(Copy)
@@ -18,84 +18,123 @@ pub struct ButtonSpec {
     pub destructive: bool = false
     pub disabled: bool = false
     pub fill: bool = false
+    /// When true on a Secondary button, uses a tinted hover fill (`bg_hover`) instead of
+    /// Harmo's default border-darkening hover (used inside Banners and Toasts).
+    pub filled_hover: bool = false
 }
 
-priv fn resolve_button_palette(
-    spec: ButtonSpec,
-    t: Tokens,
-) -> (ui.Color, ui.Color, ui.Color, ui.Color, ui.Color, ui.Color, f32, f32) {
-    let light_shadow: f32 = if t.mode.is_dark() { 0.0 } else { 0.05 }
+priv struct ButtonPalette {
+    pub bg: ui.Color
+    pub hover_bg: ui.Color
+    pub pressed_bg: ui.Color
+    pub fg: ui.Color
+    pub hover_fg: ui.Color
+    pub pressed_fg: ui.Color
+    pub border: ui.Color
+    pub hover_border: ui.Color
+    pub pressed_border: ui.Color
+    pub border_w: f32
+}
+
+priv fn resolve_button_palette(spec: ButtonSpec, t: Tokens) -> ButtonPalette {
     if spec.destructive {
         match spec.variant {
-            .Primary => (
-                t.danger_fill,
-                t.danger_fill_hover,
-                t.danger_fill_active,
-                t.on_danger,
-                t.danger_fill,
-                t.danger_fill_hover,
-                1.0,
-                0.0,
-            )
-            .Secondary => (
-                t.bg,
-                t.danger_bg,
-                t.danger_bg,
-                t.danger,
-                t.border,
-                t.danger_border,
-                1.0,
-                light_shadow,
-            )
-            .Tertiary => (
-                ui.Color.clear(),
-                t.danger_bg,
-                t.danger_bg,
-                t.danger,
-                ui.Color.clear(),
-                ui.Color.clear(),
-                0.0,
-                0.0,
-            )
+            .Primary => ButtonPalette {
+                bg: t.danger_fill
+                hover_bg: t.danger_fill_hover
+                pressed_bg: t.danger_fill_active
+                fg: t.on_danger
+                hover_fg: t.on_danger
+                pressed_fg: t.on_danger
+                border: t.danger_fill
+                hover_border: t.danger_fill_hover
+                pressed_border: t.danger_fill_active
+                border_w: 1.0
+            }
+            .Secondary => ButtonPalette {
+                bg: ui.Color.clear()
+                hover_bg: ui.Color.clear()
+                pressed_bg: t.danger_bg
+                fg: t.danger
+                hover_fg: t.danger
+                pressed_fg: t.danger
+                border: t.border
+                hover_border: t.danger_border
+                pressed_border: t.danger_border
+                border_w: 1.0
+            }
+            .Tertiary => ButtonPalette {
+                bg: ui.Color.clear()
+                hover_bg: t.danger_bg
+                pressed_bg: t.danger_bg
+                fg: t.danger
+                hover_fg: t.danger
+                pressed_fg: t.danger
+                border: ui.Color.clear()
+                hover_border: ui.Color.clear()
+                pressed_border: ui.Color.clear()
+                border_w: 0.0
+            }
         }
     } else {
         match spec.variant {
-            .Primary => (
-                t.primary_fill,
-                t.primary_fill_hover,
-                t.primary_fill_active,
-                t.on_primary,
-                t.primary_fill,
-                t.primary_fill_hover,
-                1.0,
-                0.0,
-            )
-            .Secondary => (
-                t.bg,
-                t.bg_hover,
-                t.bg_active,
-                t.button_secondary_text,
-                t.border,
-                t.border_control,
-                1.0,
-                light_shadow,
-            )
-            .Tertiary => (
-                ui.Color.clear(),
-                t.bg_hover,
-                t.primary_tint,
-                t.text_secondary,
-                ui.Color.clear(),
-                ui.Color.clear(),
-                0.0,
-                0.0,
-            )
+            .Primary => ButtonPalette {
+                bg: t.primary_fill
+                hover_bg: t.primary_fill_hover
+                pressed_bg: t.primary_fill_active
+                fg: t.on_primary
+                hover_fg: t.on_primary
+                pressed_fg: t.on_primary
+                border: t.primary_fill
+                hover_border: t.primary_fill_hover
+                pressed_border: t.primary_fill_active
+                border_w: 1.0
+            }
+            .Secondary => if spec.filled_hover {
+                ButtonPalette {
+                    bg: t.bg
+                    hover_bg: t.bg_hover
+                    pressed_bg: t.bg_active
+                    fg: t.button_secondary_text
+                    hover_fg: t.button_secondary_text
+                    pressed_fg: t.button_secondary_text
+                    border: t.border
+                    hover_border: t.border
+                    pressed_border: t.border
+                    border_w: 1.0
+                }
+            } else {
+                ButtonPalette {
+                    bg: ui.Color.clear()
+                    hover_bg: ui.Color.clear()
+                    pressed_bg: t.bg_hover
+                    fg: t.button_secondary_text
+                    hover_fg: t.button_secondary_text
+                    pressed_fg: t.button_secondary_text
+                    border: t.border
+                    hover_border: t.text
+                    pressed_border: t.text
+                    border_w: 1.0
+                }
+            }
+            .Tertiary => ButtonPalette {
+                bg: ui.Color.clear()
+                hover_bg: t.bg_hover
+                pressed_bg: t.bg_active
+                fg: t.text_secondary
+                hover_fg: t.text
+                pressed_fg: t.text
+                border: ui.Color.clear()
+                hover_border: ui.Color.clear()
+                pressed_border: ui.Color.clear()
+                border_w: 0.0
+            }
         }
     }
 }
 
-/// Harmo Button: 34 pt default / 29 pt small, 8 pt / 6 pt radius, optical cap-height
-/// centering, Primary/Secondary/Tertiary variants, destructive and disabled states.
+/// Harmo Button: 34 pt default / 29 pt small / 24 pt xsmall, optical cap-height centering,
+/// Primary/Secondary/Tertiary variants, destructive and disabled states matching `button.scss`.
 pub fn button<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -107,21 +146,23 @@ pub fn button<Msg>(
     let h: f32 = match spec.size {
         .Default => CONTROL_HEIGHT
         .Small => CONTROL_HEIGHT_SM
+        .XSmall => CONTROL_HEIGHT_XS
     }
     let font_pt: f32 = match spec.size {
         .Default => FONT_SM
         .Small => FONT_XS
+        .XSmall => FONT_2XS
     }
     let radius: f32 = match spec.size {
-        .Default => RADIUS
-        .Small => 6.0
+        .Default | .Small => RADIUS
+        .XSmall => RADIUS_SM
     }
     let pad = match spec.size {
         .Default => ui.Insets.xy(12.0, 6.0)
-        .Small => ui.Insets.xy(10.0, 4.0)
+        .Small => ui.Insets.xy(10.0, 5.0)
+        .XSmall => ui.Insets.xy(8.0, 3.0)
     }
-    let (bg, hover_bg, pressed_bg, fg, border, hover_border, border_w, shadow_a) =
-        resolve_button_palette(spec, t)
+    let p = resolve_button_palette(spec, t)
     let w: ui.Sizing = if spec.fill { .Fill } else { .Hug }
 
     if spec.disabled {
@@ -134,22 +175,23 @@ pub fn button<Msg>(
                 align: .Center
                 justify: .Center
                 style: v.style(ui.Style {
-                    bg: .Some(bg)
-                    border_w
-                    border: .Some(border)
+                    bg: .Some(p.bg)
+                    border_w: p.border_w
+                    border: .Some(p.border)
                     radius
                     pad
-                    opacity: 0.45
+                    opacity: OPACITY_DISABLED
                 })
             },
             |mut v| {
+                v.describe(ui.DISABLED, "")
                 v.text(
                     "label",
                     label,
                     v.style(ui.Style {
                         font: ui.Font.aligned(font_pt, ui.FACE_MEDIUM, .Center)
                         text_trim: .Cap
-                        color: .Some(fg)
+                        color: .Some(p.fg)
                     }),
                 )
             },
@@ -161,19 +203,18 @@ pub fn button<Msg>(
     let st = v.style(ui.Style {
         font: ui.Font.aligned(font_pt, ui.FACE_MEDIUM, .Center)
         text_trim: .Cap
-        bg: .Some(bg)
-        hover_bg: .Some(hover_bg)
-        pressed_bg: .Some(pressed_bg)
-        color: .Some(fg)
-        border_w
-        border: .Some(border)
-        hover_border: .Some(hover_border)
-        pressed_border: .Some(hover_border)
+        bg: .Some(p.bg)
+        hover_bg: .Some(p.hover_bg)
+        pressed_bg: .Some(p.pressed_bg)
+        color: .Some(p.fg)
+        hover_color: .Some(p.hover_fg)
+        pressed_color: .Some(p.pressed_fg)
+        border_w: p.border_w
+        border: .Some(p.border)
+        hover_border: .Some(p.hover_border)
+        pressed_border: .Some(p.pressed_border)
         radius
         pad
-        shadow_blur: if shadow_a > 0.0 { 2.0 } else { 0.0 }
-        shadow_dy: if shadow_a > 0.0 { 1.0 } else { 0.0 }
-        shadow_alpha: shadow_a
         focus_for: id
     })
     v.button_box(key, label, w, .Fixed { pt: h }, st, move msg)
@@ -186,6 +227,9 @@ pub struct IconButtonSpec {
     pub size: f32 = CONTROL_HEIGHT
     pub icon_size: f32 = 20.0
     pub radius: f32 = RADIUS
+    /// When true, suppresses hover/pressed background fill (used for inline search clear icons).
+    pub bare: bool = false
+    pub disabled: bool = false
 }
 
 /// Square Harmo icon-only button with crisp GPU vector icon and Paint-only hover feedback.
@@ -198,54 +242,102 @@ pub fn icon_button<Msg>(
 ) {
     let sz: f32 = if spec.size > 0.0 { spec.size } else { CONTROL_HEIGHT }
     let icsz: f32 = if spec.icon_size > 0.0 { spec.icon_size } else { 20.0 }
-    v.stack(key, ui.Box { w: .Fixed { pt: sz }, h: .Fixed { pt: sz } }, |mut v| {
-        let hit_id = v.scope_id().child("hit")
-        v.button_box(
-            "hit",
-            spec.label,
-            .Fill,
-            .Fill,
-            v.style(ui.Style {
-                font: ui.Font.sized(0.0, 0u8)
-                bg: .Some(ui.Color.clear())
-                hover_bg: .Some(t.bg_hover)
-                pressed_bg: .Some(t.bg_active)
-                color: .Some(ui.Color.clear())
-                radius: spec.radius
-                pad: ui.Insets.zero()
-                focus_for: hit_id
-            }),
-            move msg,
-        )
+    let row_id = v.scope_id().child(key)
+
+    if spec.disabled {
+        let _ = move msg
         v.row(
-            "ic-wrap",
+            key,
             ui.Box {
-                w: .Fill
-                h: .Fill
+                w: .Fixed { pt: sz }
+                h: .Fixed { pt: sz }
                 align: .Center
                 justify: .Center
                 style: v.style(ui.Style {
-                    opacity: 0.68
-                    hover_opacity: .Some(1.0)
-                    pressed_opacity: .Some(1.0)
-                    inherit_hover: true
+                    radius: spec.radius
+                    opacity: OPACITY_DISABLED
                 })
             },
             |mut v| {
-                v.decorative()
-                icon(mut v, "glyph", spec.icon, icsz, t.text)
+                v.describe(ui.DISABLED, spec.label)
+                icon(mut v, "glyph", spec.icon, icsz, t.text_secondary)
             },
         )
-    })
+        return
+    }
+
+    let hover_bg = if spec.bare { ui.Color.clear() } else { t.bg_hover }
+    let pressed_bg = if spec.bare { ui.Color.clear() } else { t.bg_active }
+    let rest_op: f32 = if spec.bare { 0.62 } else { 0.72 }
+    v.row(
+        key,
+        ui.Box {
+            w: .Fixed { pt: sz }
+            h: .Fixed { pt: sz }
+            align: .Center
+            justify: .Center
+            style: v.style(ui.Style {
+                bg: .Some(ui.Color.clear())
+                hover_bg: .Some(hover_bg)
+                pressed_bg: .Some(pressed_bg)
+                radius: spec.radius
+                focus_for: row_id
+            })
+        },
+        |mut v| {
+            v.on_click(move msg)
+            v.describe(0u8, spec.label)
+            icon_styled(
+                mut v,
+                "glyph",
+                spec.icon,
+                icsz,
+                t.text,
+                v.style(ui.Style {
+                    opacity: rest_op
+                    hover_opacity: .Some(1.0)
+                    pressed_opacity: .Some(1.0)
+                    inherit_hover: true
+                }),
+            )
+        },
+    )
 }
 
-/// Harmo 34x34 close button with crisp 20x20 vector X for Dialogs and Drawers.
+/// Harmo 34x34 close button with crisp 20x20 vector X for Dialogs and Drawers (`dialog.scss`).
 pub fn close_button<Msg>(mut v: ui.View<Msg>, key: str, t: Tokens, move msg: Msg) {
-    icon_button(
-        mut v,
+    let row_id = v.scope_id().child(key)
+    v.row(
         key,
-        IconButtonSpec { label: "Close", icon: .Close, size: CONTROL_HEIGHT, icon_size: 20.0, radius: RADIUS },
-        t,
-        move msg,
+        ui.Box {
+            w: .Fixed { pt: CONTROL_HEIGHT }
+            h: .Fixed { pt: CONTROL_HEIGHT }
+            align: .Center
+            justify: .Center
+            style: v.style(ui.Style {
+                bg: .Some(ui.Color.clear())
+                hover_bg: .Some(t.bg_hover)
+                pressed_bg: .Some(t.primary_tint)
+                radius: RADIUS
+                focus_for: row_id
+            })
+        },
+        |mut v| {
+            v.on_click(move msg)
+            v.describe(0u8, "Close")
+            icon_styled(
+                mut v,
+                "glyph",
+                .Close,
+                20.0,
+                t.text_secondary,
+                v.style(ui.Style {
+                    opacity: 0.85
+                    hover_opacity: .Some(1.0)
+                    pressed_opacity: .Some(1.0)
+                    inherit_hover: true
+                }),
+            )
+        },
     )
 }

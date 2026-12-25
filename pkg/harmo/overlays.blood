@@ -1,35 +1,35 @@
-// Harmo modal overlays: centered Dialog and right-edge sliding Drawer with
-// full Harmo-matched enter AND exit animations (dialog.scss: 200ms in / 150ms out;
-// drawer.scss: 300ms right-edge slide in / 150ms slide out, 200ms / 150ms backdrop).
+// Harmo modal overlays: centered Dialog and right-edge sliding Drawer with Harmo-exact
+// enter & exit animations (`dialog.scss`: 200ms/150ms; `drawer.scss`: 300ms/150ms),
+// responsive narrow-viewport clamping, scrollable drawer body, disabled exiting subtrees,
+// and zero per-frame spring key allocations.
 namespace harmo
 
-priv fn overlay_scrim(t: Tokens) -> ui.Color {
-    if t.mode is .Blood {
-        ui.Color.srgb(0u8, 0u8, 0u8, 0.72)
-    } else if t.mode.is_dark() {
-        ui.Color.srgb(20u8, 21u8, 27u8, 0.60)
-    } else {
-        ui.Color.srgb(20u8, 21u8, 27u8, 0.40)
-    }
+/// Configuration for `harmo.dialog`.
+pub struct DialogSpec {
+    pub open: bool = false
+    pub title: str
+    /// Maximum panel width in logical points (shrinks cleanly on narrow viewports).
+    pub max_width: f32 = 440.0
 }
 
-/// Harmo Modal Dialog with dimmed scrim, Escape & backdrop close, and 200ms enter / 150ms exit
-/// spring transitions matching `@harmo-ui/css` `dialog.scss`.
+/// Harmo Modal Dialog (`dialog.scss`): dimmed backdrop, Escape & outside-click close,
+/// responsive `max_width`, 200ms enter / 150ms exit, and automatic subtree disable during exit
+/// so double-clicks cannot fire while closing.
 @inline
 pub fn dialog<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
-    open: bool,
-    title: str,
+    spec: DialogSpec,
     t: Tokens,
     move on_close: Msg,
     body: |mut ui.View<Msg>| -> (),
 ) {
-    let p = ui.clamp01(v.spring("${key}-open", if open { 1.0 } else { 0.0 }, MOTION_DIALOG))
-    if !open && p <= 0.002 {
+    let p = ui.clamp01(v.spring(key, if spec.open { 1.0 } else { 0.0 }, MOTION_DIALOG))
+    if !spec.open && p <= 0.002 {
         let _ = move on_close
         return
     }
+    let max_w: f32 = if spec.max_width > 0.0 { spec.max_width } else { 440.0 }
     let drop_y: f32 = (1.0 - p) * 14.0
 
     v.stack(
@@ -39,8 +39,8 @@ pub fn dialog<Msg: std.Clone>(
             h: .Fill
             style: v.style(ui.Style {
                 overlay: true
-                blocks_input: open
-                bg: .Some(overlay_scrim(t).scale_alpha(p))
+                blocks_input: spec.open
+                bg: .Some(t.dialog_backdrop.scale_alpha(p))
             })
         },
         |mut v| {
@@ -48,7 +48,7 @@ pub fn dialog<Msg: std.Clone>(
                 "backdrop",
                 ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) },
             )
-            if open { v.on_click(on_close.clone()) }
+            if spec.open { v.on_click(on_close.clone()) }
             v.decorative()
 
             v.col(
@@ -56,83 +56,125 @@ pub fn dialog<Msg: std.Clone>(
                 ui.Box {
                     w: .Fill
                     h: .Fill
+                    align: .Center
+                    justify: .Center
                     style: v.style(ui.Style {
-                        pad: ui.Insets { left: 0.0, top: drop_y, right: 0.0, bottom: 0.0 }
+                        pad: ui.Insets {
+                            left: SPACE_SM
+                            top: SPACE_SM + drop_y
+                            right: SPACE_SM
+                            bottom: SPACE_SM
+                        }
                     })
                 },
                 |mut v| {
-                    v.spacer("top", .Fixed { pt: 0.0 }, .Fill)
-                    v.row("mid", ui.Box { w: .Fill, h: .Hug }, |mut v| {
-                        v.spacer("left", .Fill, .Fixed { pt: 0.0 })
-                        v.col(
-                            "panel",
-                            ui.Box {
-                                w: .Fixed { pt: 440.0 }
-                                h: .Hug
-                                gap: SPACE_SM
-                                style: v.style(ui.Style {
-                                    overlay: true
-                                    blocks_input: open
-                                    bg: .Some(t.bg)
-                                    border_w: 1.0
-                                    border: .Some(t.border)
-                                    radius: RADIUS
-                                    pad: ui.Insets.all(SPACE_MD)
-                                    shadow_blur: 24.0
-                                    shadow_dy: 10.0
-                                    shadow_alpha: (if t.mode.is_dark() { 0.60 } else { 0.18 }) * p
-                                    opacity: p
-                                })
-                            },
-                            |mut v| {
+                    v.col(
+                        "panel",
+                        ui.Box {
+                            w: .Fill
+                            max_w
+                            h: .Hug
+                            gap: SPACE_SM
+                            style: v.style(ui.Style {
+                                overlay: true
+                                blocks_input: spec.open
+                                bg: .Some(t.bg)
+                                border_w: 1.0
+                                border: .Some(t.border)
+                                radius: RADIUS
+                                pad: ui.Insets.all(SPACE_MD)
+                                opacity: p
+                            })
+                        },
+                        |mut v| {
+                            if spec.open {
                                 v.describe_dialog()
-                                if open { v.key(.Escape, ui.Mods {}, on_close.clone()) }
-                                v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
-                                    v.text(
-                                        "title",
-                                        title,
-                                        v.style(ui.Style {
-                                            font: ui.Font.sized(FONT_LG, ui.FACE_SEMIBOLD)
-                                            color: .Some(t.text)
-                                        }),
-                                    )
-                                    v.space()
-                                    close_button(mut v, "x", t, on_close.clone())
-                                })
-                                body(mut v)
-                            },
-                        )
-                        v.spacer("right", .Fill, .Fixed { pt: 0.0 })
-                    })
-                    v.spacer("bot", .Fixed { pt: 0.0 }, .Fill)
+                                v.key(.Escape, ui.Mods {}, on_close.clone())
+                            } else {
+                                v.describe(ui.DISABLED, "")
+                            }
+                            v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                                v.text(
+                                    "title",
+                                    spec.title,
+                                    v.style(ui.Style {
+                                        font: ui.Font.sized(FONT_LG, ui.FACE_BOLD)
+                                        color: .Some(t.text)
+                                    }),
+                                )
+                                v.space()
+                                close_button(mut v, "x", t, on_close.clone())
+                            })
+                            body(mut v)
+                        },
+                    )
                 },
             )
         },
     )
 }
 
-/// Harmo Right Drawer: full-height panel sliding smoothly in from the right edge in 300ms
-/// and sliding back off-screen in 150ms, with a 200ms / 150ms dimmed backdrop matching
-/// `@harmo-ui/css` `drawer.scss`.
+/// Configuration for `harmo.drawer` and `harmo.drawer_with_footer`.
+pub struct DrawerSpec {
+    pub open: bool = false
+    pub title: str
+    /// Preferred panel width in logical points (defaults to 480 pt per `drawer.scss`, clamped to viewport).
+    pub width: f32 = 480.0
+}
+
+priv fn drawer_metrics(vp_w: f32, req_w: f32) -> (f32, f32) {
+    let raw_w: f32 = if req_w > 0.0 { req_w } else { 480.0 }
+    let max_w: f32 = if vp_w > SPACE_SM { vp_w - SPACE_SM } else { vp_w }
+    let width: f32 = if raw_w < max_w { raw_w } else { max_w }
+    let shadow_room: f32 = if vp_w > width + 24.0 { 20.0 } else { 0.0 }
+    (width, shadow_room)
+}
+
+priv fn drawer_head<Msg>(mut v: ui.View<Msg>, title: str, t: Tokens, move on_close: Msg) {
+    v.row(
+        "head",
+        ui.Box {
+            w: .Fill
+            h: .Hug
+            align: .Center
+            style: v.style(ui.Style { pad: ui.Insets.xy(SPACE_MD, SPACE_SM) })
+        },
+        |mut v| {
+            v.text(
+                "title",
+                title,
+                v.style(ui.Style {
+                    font: ui.Font.sized(FONT_LG, ui.FACE_BOLD)
+                    color: .Some(t.text)
+                }),
+            )
+            v.space()
+            close_button(mut v, "x", t, move on_close)
+        },
+    )
+    divider(mut v, "d-head", t)
+}
+
+/// Harmo Right Drawer (`drawer.scss`) with a scrollable body and a pinned full-bleed footer slot:
+/// slides in from the right edge in 300ms and slides back off-screen in 150ms, clamps width on
+/// narrow windows, and disables its entire subtree while exiting.
 @inline
-pub fn drawer<Msg: std.Clone>(
+pub fn drawer_with_footer<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
-    open: bool,
-    title: str,
-    width: f32,
+    spec: DrawerSpec,
     t: Tokens,
     move on_close: Msg,
     body: |mut ui.View<Msg>| -> (),
+    footer: |mut ui.View<Msg>| -> (),
 ) {
-    let slide_p = ui.clamp01(v.spring("${key}-slide", if open { 1.0 } else { 0.0 }, MOTION_DRAWER))
-    let scrim_p = ui.clamp01(v.spring("${key}-scrim", if open { 1.0 } else { 0.0 }, MOTION_DIALOG))
-    if !open && slide_p <= 0.002 && scrim_p <= 0.002 {
+    let slide_p = ui.clamp01(v.spring(key, if spec.open { 1.0 } else { 0.0 }, MOTION_DRAWER))
+    if !spec.open && slide_p <= 0.002 {
         let _ = move on_close
         return
     }
-
-    let shadow_room: f32 = 36.0
+    let scrim_p = ui.clamp01(slide_p * 1.25)
+    let (width, shadow_room) = drawer_metrics(v.vp().w, spec.width)
     let visible_w = ui.nonneg_f32(width * slide_p)
 
     v.stack(
@@ -142,8 +184,8 @@ pub fn drawer<Msg: std.Clone>(
             h: .Fill
             style: v.style(ui.Style {
                 overlay: true
-                blocks_input: open
-                bg: .Some(overlay_scrim(t).scale_alpha(scrim_p))
+                blocks_input: spec.open
+                bg: .Some(t.dialog_backdrop.scale_alpha(scrim_p))
             })
         },
         |mut v| {
@@ -151,7 +193,7 @@ pub fn drawer<Msg: std.Clone>(
                 "backdrop",
                 ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) },
             )
-            if open { v.on_click(on_close.clone()) }
+            if spec.open { v.on_click(on_close.clone()) }
             v.decorative()
 
             v.row("anchor", ui.Box.fill(), |mut v| {
@@ -159,7 +201,8 @@ pub fn drawer<Msg: std.Clone>(
                 v.row(
                     "viewport",
                     ui.Box {
-                        w: .Fixed { pt: visible_w + shadow_room }
+                        w: .Fill
+                        max_w: visible_w + shadow_room
                         h: .Fill
                         style: v.style(ui.Style {
                             overlay: true
@@ -174,37 +217,155 @@ pub fn drawer<Msg: std.Clone>(
                             ui.Box {
                                 w: .Fixed { pt: width }
                                 h: .Fill
-                                gap: SPACE_SM
+                                gap: 0.0
                                 style: v.style(ui.Style {
                                     overlay: true
-                                    blocks_input: open
+                                    blocks_input: spec.open
                                     bg: .Some(t.bg)
                                     border_w: 1.0
                                     border: .Some(t.border)
                                     radii: .Some(ui.CornerRadii.new(RADIUS, 0.0, 0.0, RADIUS))
-                                    pad: ui.Insets.all(SPACE_MD)
-                                    shadow_blur: 28.0
-                                    shadow_dy: 0.0
-                                    shadow_alpha: (if t.mode.is_dark() { 0.65 } else { 0.22 }) * slide_p
+                                    shadow_blur: 8.0
+                                    shadow_dy: 4.0
+                                    shadow_alpha: t.shadow_alpha_sm * slide_p
                                 })
                             },
                             |mut v| {
-                                v.describe_dialog()
-                                if open { v.key(.Escape, ui.Mods {}, on_close.clone()) }
-                                v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
-                                    v.text(
-                                        "title",
-                                        title,
-                                        v.style(ui.Style {
-                                            font: ui.Font.sized(FONT_LG, ui.FACE_SEMIBOLD)
-                                            color: .Some(t.text)
-                                        }),
-                                    )
-                                    v.space()
-                                    close_button(mut v, "x", t, on_close.clone())
+                                if spec.open {
+                                    v.describe_dialog()
+                                    v.key(.Escape, ui.Mods {}, on_close.clone())
+                                } else {
+                                    v.describe(ui.DISABLED, "")
+                                }
+                                drawer_head(mut v, spec.title, t, on_close.clone())
+                                v.scroll(
+                                    "body",
+                                    ui.Box {
+                                        w: .Fill
+                                        h: .Fill
+                                        gap: SPACE_SM
+                                        style: v.style(ui.Style { pad: ui.Insets.all(SPACE_MD) })
+                                    },
+                                    |mut v| {
+                                        body(mut v)
+                                    },
+                                )
+                                divider(mut v, "d-foot", t)
+                                v.row(
+                                    "foot",
+                                    ui.Box {
+                                        w: .Fill
+                                        h: .Hug
+                                        gap: SPACE_XS
+                                        justify: .End
+                                        align: .Center
+                                        style: v.style(ui.Style { pad: ui.Insets.xy(SPACE_MD, SPACE_SM) })
+                                    },
+                                    |mut v| {
+                                        footer(mut v)
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            })
+        },
+    )
+}
+
+/// Harmo Right Drawer (`drawer.scss`) with a scrollable body and no footer bar.
+@inline
+pub fn drawer<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: DrawerSpec,
+    t: Tokens,
+    move on_close: Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let slide_p = ui.clamp01(v.spring(key, if spec.open { 1.0 } else { 0.0 }, MOTION_DRAWER))
+    if !spec.open && slide_p <= 0.002 {
+        let _ = move on_close
+        return
+    }
+    let scrim_p = ui.clamp01(slide_p * 1.25)
+    let (width, shadow_room) = drawer_metrics(v.vp().w, spec.width)
+    let visible_w = ui.nonneg_f32(width * slide_p)
+
+    v.stack(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Fill
+            style: v.style(ui.Style {
+                overlay: true
+                blocks_input: spec.open
+                bg: .Some(t.dialog_backdrop.scale_alpha(scrim_p))
+            })
+        },
+        |mut v| {
+            v.rect(
+                "backdrop",
+                ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) },
+            )
+            if spec.open { v.on_click(on_close.clone()) }
+            v.decorative()
+
+            v.row("anchor", ui.Box.fill(), |mut v| {
+                v.spacer("left", .Fill, .Fixed { pt: 0.0 })
+                v.row(
+                    "viewport",
+                    ui.Box {
+                        w: .Fill
+                        max_w: visible_w + shadow_room
+                        h: .Fill
+                        style: v.style(ui.Style {
+                            overlay: true
+                            blocks_input: false
+                            pad: ui.Insets { left: shadow_room, top: 0.0, right: 0.0, bottom: 0.0 }
+                            clip_children: slide_p < 0.999
+                        })
+                    },
+                    |mut v| {
+                        v.col(
+                            "panel",
+                            ui.Box {
+                                w: .Fixed { pt: width }
+                                h: .Fill
+                                gap: 0.0
+                                style: v.style(ui.Style {
+                                    overlay: true
+                                    blocks_input: spec.open
+                                    bg: .Some(t.bg)
+                                    border_w: 1.0
+                                    border: .Some(t.border)
+                                    radii: .Some(ui.CornerRadii.new(RADIUS, 0.0, 0.0, RADIUS))
+                                    shadow_blur: 8.0
+                                    shadow_dy: 4.0
+                                    shadow_alpha: t.shadow_alpha_sm * slide_p
                                 })
-                                divider(mut v, "d-head", t)
-                                body(mut v)
+                            },
+                            |mut v| {
+                                if spec.open {
+                                    v.describe_dialog()
+                                    v.key(.Escape, ui.Mods {}, on_close.clone())
+                                } else {
+                                    v.describe(ui.DISABLED, "")
+                                }
+                                drawer_head(mut v, spec.title, t, on_close.clone())
+                                v.scroll(
+                                    "body",
+                                    ui.Box {
+                                        w: .Fill
+                                        h: .Fill
+                                        gap: SPACE_SM
+                                        style: v.style(ui.Style { pad: ui.Insets.all(SPACE_MD) })
+                                    },
+                                    |mut v| {
+                                        body(mut v)
+                                    },
+                                )
                             },
                         )
                     },

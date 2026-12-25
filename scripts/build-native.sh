@@ -9,13 +9,23 @@ if [ "$(uname -s)" = "Linux" ]; then
     export BLOOD_CC="$root/scripts/blood-cc"
   fi
   has_wgpu=0
-  if [ -f /usr/include/webgpu/webgpu.h ] && [ -f /usr/lib/libwgpu_native.so ]; then
-    has_wgpu=1
-  elif [ -f /usr/local/include/webgpu/webgpu.h ] && [ -f /usr/local/lib/libwgpu_native.so ]; then
-    has_wgpu=1
+  has_hdr=0
+  if [ -f /usr/include/webgpu/webgpu.h ] || [ -f /usr/local/include/webgpu/webgpu.h ]; then
+    has_hdr=1
+  fi
+  if [ "$has_hdr" -eq 1 ]; then
+    for libdir in /usr/lib /usr/lib64 /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu /usr/local/lib /usr/local/lib64; do
+      if [ -f "$libdir/libwgpu_native.so" ]; then
+        has_wgpu=1
+        break
+      fi
+    done
+    if [ "$has_wgpu" -eq 0 ] && command -v ldconfig >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -q 'libwgpu_native\.so'; then
+      has_wgpu=1
+    fi
   fi
   if [ "$has_wgpu" -eq 0 ]; then
-    echo "Note: wgpu-native v29 not found in /usr or /usr/local." >&2
+    echo "Note: wgpu-native v29 not found in standard system prefixes (/usr, /usr/local)." >&2
     echo "      Building succeeds, but Linux GPU window rendering requires wgpu-native (e.g. AUR 'wgpu-native' or /usr/local)." >&2
   fi
 fi

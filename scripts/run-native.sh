@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Builds (if needed) and launches the native Harmo Blood GPU desktop showcase.
+# Incrementally builds (via Blood's cached DB) and launches the native Harmo Blood GPU showcase.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-bin="$root/dist/harmo-showcase"
 
-if [ ! -x "$bin" ]; then
-  "$root/scripts/build-native.sh"
-fi
-
-exec "$bin"
+"$root/scripts/build-native.sh"
+exec "$root/dist/harmo-showcase"

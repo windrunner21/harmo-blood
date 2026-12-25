@@ -14,6 +14,7 @@ pub fn accent_swatches<Msg>(
     v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }, |mut v| {
         for i in 0..ALL_ACCENTS.len() {
             let a = ALL_ACCENTS[i]
+            let sw = a.swatch(t.mode)
             let active = a == current
             v.stack_ix(i, ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 } }, |mut v| {
                 v.col(
@@ -39,7 +40,7 @@ pub fn accent_swatches<Msg>(
                                 w: .Fill
                                 h: .Fill
                                 style: v.style(ui.Style {
-                                    bg: .Some(a.swatch(t.mode))
+                                    bg: .Some(sw)
                                     corners: .Capsule
                                 })
                             },
@@ -55,8 +56,8 @@ pub fn accent_swatches<Msg>(
                     v.style(ui.Style {
                         font: ui.Font.sized(0.0, 0u8)
                         bg: .Some(ui.Color.clear())
-                        hover_bg: .Some(a.swatch(t.mode).with_alpha(0.12))
-                        pressed_bg: .Some(a.swatch(t.mode).with_alpha(0.22))
+                        hover_bg: .Some(sw.with_alpha(0.12))
+                        pressed_bg: .Some(sw.with_alpha(0.22))
                         color: .Some(ui.Color.clear())
                         corners: .Capsule
                         focus_for: owner

@@ -1,8 +1,15 @@
 // Harmo motion tokens matching @harmo-ui/css durations and curves 1-to-1.
 // Harmo uses crisp non-overshooting ease-out / ease-in-out motion (bounce = 0.0),
-// matching --harmo-duration-fast (150ms), --harmo-duration-normal (200ms),
-// --harmo-duration-slow (300ms), and --harmo-toast-duration (400ms).
+// matching --harmo-duration-faster (100ms), --harmo-duration-fast (150ms),
+// --harmo-duration-normal (200ms), --harmo-duration-slow (300ms),
+// and --harmo-toast-duration (400ms).
 namespace harmo
+
+/// Micro-interaction transitions: 100ms (--harmo-duration-faster).
+pub const MOTION_FASTER: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.10, bounce: 0.0 }
+    exit: ui.motion.Spring { duration: 0.10, bounce: 0.0 }
+}
 
 /// Fast feedback and exit transitions: 150ms (--harmo-duration-fast).
 pub const MOTION_FAST: ui.motion.Token = ui.motion.Token {
@@ -40,14 +47,20 @@ pub const MOTION_DRAWER: ui.motion.Token = ui.motion.Token {
     exit: ui.motion.Spring { duration: 0.15, bounce: 0.0 }
 }
 
-/// Collapsible sidebar rail width: 300ms expand, 200ms collapse.
+/// Collapsible sidebar rail width: 200ms symmetric (sidebar.scss).
 pub const MOTION_SIDEBAR: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.30, bounce: 0.0 }
+    enter: ui.motion.Spring { duration: 0.20, bounce: 0.0 }
     exit: ui.motion.Spring { duration: 0.20, bounce: 0.0 }
 }
 
-/// Toast slide and stacking fan-out: 400ms enter (--harmo-toast-duration), 300ms exit.
+/// Toast slide and stacking fan-out: 400ms symmetric (--harmo-toast-duration).
 pub const MOTION_TOAST: ui.motion.Token = ui.motion.Token {
     enter: ui.motion.Spring { duration: 0.40, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 0.30, bounce: 0.0 }
+    exit: ui.motion.Spring { duration: 0.40, bounce: 0.0 }
+}
+
+/// Toast morph / expansion spring: 500ms subtle overshoot (--harmo-toast-duration-morph).
+pub const MOTION_TOAST_MORPH: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.50, bounce: 0.06 }
+    exit: ui.motion.Spring { duration: 0.40, bounce: 0.0 }
 }

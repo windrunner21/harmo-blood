@@ -1,7 +1,8 @@
-// Harmo display components: Status, Tag, Badge, Kbd, Avatar, and Data Table primitives.
+// Harmo display components: Status, Tag, Badge, Kbd, Avatar, and Data Table primitives
+// — matching @harmo-ui/css 1-to-1.
 namespace harmo
 
-/// Semantic status tone shared by `status`, `banner_with_action`, and `toaster_stack`.
+/// Semantic status tone shared by `status`, `meter`, `banner`, `banner_with_action`, and `toaster`.
 @derive(Copy, Eq, Show)
 pub enum StatusKind { Neutral, Success, Warning, Info, Error }
 
@@ -16,7 +17,7 @@ pub fn status_color(t: Tokens, kind: StatusKind) -> ui.Color {
     }
 }
 
-/// Harmo Status: 8 pt colored dot + label, optionally framed as a bordered capsule pill.
+/// Harmo Status (`status.scss`): 8 pt colored dot + label, optionally framed as a bordered pill.
 pub fn status<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -62,7 +63,7 @@ pub fn status<Msg>(
     })
 }
 
-/// Harmo Tag: compact label chip with optional colored dot and matching border.
+/// Harmo Tag (`tag.scss`): transparent chip with 4 pt radius, 1 pt border, and optional 6 pt dot.
 pub fn tag<Msg>(mut v: ui.View<Msg>, key: str, label: str, dot: Option<ui.Color>, t: Tokens) {
     let border_col = match dot {
         .Some(c) => c
@@ -76,11 +77,11 @@ pub fn tag<Msg>(mut v: ui.View<Msg>, key: str, label: str, dot: Option<ui.Color>
             gap: SPACE_2XS
             align: .Center
             style: v.style(ui.Style {
-                bg: .Some(t.bg)
+                bg: .Some(ui.Color.clear())
                 border_w: 1.0
                 border: .Some(border_col)
-                radius: 6.0
-                pad: ui.Insets.xy(8.0, 5.0)
+                radius: RADIUS_SM
+                pad: ui.Insets.xy(SPACE_2XS, 2.0)
             })
         },
         |mut v| {
@@ -88,8 +89,8 @@ pub fn tag<Msg>(mut v: ui.View<Msg>, key: str, label: str, dot: Option<ui.Color>
                 v.col(
                     "dot",
                     ui.Box {
-                        w: .Fixed { pt: 7.0 }
-                        h: .Fixed { pt: 7.0 }
+                        w: .Fixed { pt: 6.0 }
+                        h: .Fixed { pt: 6.0 }
                         style: v.style(ui.Style { bg: .Some(c), corners: .Capsule })
                     },
                     |mut v| {
@@ -103,7 +104,7 @@ pub fn tag<Msg>(mut v: ui.View<Msg>, key: str, label: str, dot: Option<ui.Color>
                 v.style(ui.Style {
                     font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR)
                     text_trim: .Cap
-                    color: .Some(t.text_secondary)
+                    color: .Some(t.text)
                 }),
             )
         },
@@ -117,27 +118,28 @@ pub enum BadgeTone { Neutral, Accent, Success, Warning, Danger }
 priv fn badge_colors(tone: BadgeTone, t: Tokens) -> (ui.Color, ui.Color) {
     match tone {
         .Neutral => (t.bg_active, t.text_secondary)
-        .Accent => (t.primary_tint, t.primary)
-        .Success => (t.status_success.with_alpha(0.16), t.status_success)
-        .Warning => (t.status_warning.with_alpha(0.16), t.status_warning)
-        .Danger => (t.danger_bg, t.danger)
+        .Accent => (t.primary_fill, t.on_primary)
+        .Success => (t.status_success.with_alpha(0.16), t.success)
+        .Warning => (t.status_warning.with_alpha(0.16), t.warning)
+        .Danger => (t.danger_fill, t.on_danger)
     }
 }
 
-/// Harmo Badge: compact pill for counts, priorities, or unread indicators.
+/// Harmo Badge (`badge.scss`): 20 pt height capsule pill with solid Accent/Danger fills and
+/// WCAG AA feedback text colors across Light, Dark, and Blood modes.
 pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, label: str, tone: BadgeTone, t: Tokens) {
     let (bg, fg) = badge_colors(tone, t)
     v.row(
         key,
         ui.Box {
             w: .Hug
-            h: .Hug
+            h: .Fixed { pt: 20.0 }
             align: .Center
             justify: .Center
             style: v.style(ui.Style {
                 bg: .Some(bg)
                 corners: .Capsule
-                pad: ui.Insets.xy(7.0, 3.0)
+                pad: ui.Insets.xy(SPACE_2XS, 0.0)
             })
         },
         |mut v| {
@@ -145,7 +147,7 @@ pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, label: str, tone: BadgeTone, t:
                 "label",
                 label,
                 v.style(ui.Style {
-                    font: ui.Font.sized(FONT_3XS, ui.FACE_MEDIUM)
+                    font: ui.Font.sized(FONT_2XS, ui.FACE_SEMIBOLD)
                     text_trim: .Cap
                     color: .Some(fg)
                 }),
@@ -154,7 +156,7 @@ pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, label: str, tone: BadgeTone, t:
     )
 }
 
-/// Harmo Kbd: compact monospace keycap shortcut chip (`T`, `⌘K`, `Esc`).
+/// Harmo Kbd (`kbd.scss`): keycap shortcut chip on page surface `bg`, 13 pt Medium sans.
 pub fn kbd<Msg>(mut v: ui.View<Msg>, key: str, keys: str, t: Tokens) {
     v.row(
         key,
@@ -164,11 +166,11 @@ pub fn kbd<Msg>(mut v: ui.View<Msg>, key: str, keys: str, t: Tokens) {
             align: .Center
             justify: .Center
             style: v.style(ui.Style {
-                bg: .Some(t.bg_secondary)
+                bg: .Some(t.bg)
                 border_w: 1.0
                 border: .Some(t.border)
                 radius: RADIUS_SM
-                pad: ui.Insets.xy(6.0, 3.0)
+                pad: ui.Insets.xy(4.0, 2.0)
             })
         },
         |mut v| {
@@ -176,7 +178,7 @@ pub fn kbd<Msg>(mut v: ui.View<Msg>, key: str, keys: str, t: Tokens) {
                 "k",
                 keys,
                 v.style(ui.Style {
-                    font: ui.Font.sized(FONT_3XS, ui.FACE_MONO)
+                    font: ui.Font.sized(FONT_XS, ui.FACE_MEDIUM)
                     text_trim: .Cap
                     color: .Some(t.text_secondary)
                 }),
@@ -188,16 +190,22 @@ pub fn kbd<Msg>(mut v: ui.View<Msg>, key: str, keys: str, t: Tokens) {
 /// Configuration for `harmo.avatar`.
 pub struct AvatarSpec {
     pub initials: str
-    pub size: f32 = 28.0
+    /// Diameter in logical points (defaults to `AVATAR_SIZE` = 40 pt per `avatar.scss`).
+    pub size: f32 = AVATAR_SIZE
+    /// When `.None`, renders Harmo's neutral tinted avatar; `.Some(a)` renders an accented badge.
     pub accent: Option<Accent> = .None
 }
 
-/// Harmo Avatar: circular initials medallion colored by the current accent or an override.
+/// Harmo Avatar (`avatar.scss`): circular initials medallion — neutral tinted by default, or
+/// zero-allocation accented variant via `accent_avatar_colors`.
 pub fn avatar<Msg>(mut v: ui.View<Msg>, key: str, spec: AvatarSpec, t: Tokens) {
-    let sz: f32 = if spec.size <= 0.0 { 28.0 } else { spec.size }
-    let resolved = match spec.accent {
-        .Some(a) => Tokens.resolve(t.mode, a)
-        .None => t
+    let sz: f32 = if spec.size <= 0.0 { AVATAR_SIZE } else { spec.size }
+    let (bg_col, border_col, fg_col, face) = match spec.accent {
+        .Some(a) => {
+            let (tint, pri) = accent_avatar_colors(t.mode, a)
+            (tint, pri.with_alpha(0.32), pri, ui.FACE_SEMIBOLD)
+        }
+        .None => (t.avatar_bg, t.border, t.text_secondary, ui.FACE_REGULAR)
     }
     v.row(
         key,
@@ -207,9 +215,9 @@ pub fn avatar<Msg>(mut v: ui.View<Msg>, key: str, spec: AvatarSpec, t: Tokens) {
             align: .Center
             justify: .Center
             style: v.style(ui.Style {
-                bg: .Some(resolved.primary_tint)
+                bg: .Some(bg_col)
                 border_w: 1.0
-                border: .Some(resolved.primary.with_alpha(0.32))
+                border: .Some(border_col)
                 corners: .Circle
                 clip_children: true
             })
@@ -219,16 +227,17 @@ pub fn avatar<Msg>(mut v: ui.View<Msg>, key: str, spec: AvatarSpec, t: Tokens) {
                 "initials",
                 spec.initials,
                 v.style(ui.Style {
-                    font: ui.Font.aligned(sz * 0.40, ui.FACE_SEMIBOLD, .Center)
+                    font: ui.Font.aligned(sz * 0.40, face, .Center)
                     text_trim: .Cap
-                    color: .Some(resolved.primary)
+                    color: .Some(fg_col)
                 }),
             )
         },
     )
 }
 
-/// Harmo Table header row aligned on proportional `cols` grid tracks.
+/// Harmo Table header row (`table.scss`): page surface `bg`, 12 pt Medium `text` labels,
+/// `xy(16, 10)` padding, zero per-frame key allocations.
 pub fn table_header<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -237,9 +246,9 @@ pub fn table_header<Msg>(
     t: Tokens,
 ) {
     let head_st = v.style(ui.Style {
-        font: ui.Font.sized(FONT_3XS, ui.FACE_SEMIBOLD)
+        font: ui.Font.sized(FONT_2XS, ui.FACE_MEDIUM)
         text_trim: .Cap
-        color: .Some(t.text_tertiary)
+        color: .Some(t.text)
     })
     v.grid(
         key,
@@ -249,30 +258,46 @@ pub fn table_header<Msg>(
             gap: SPACE_XS
             align: .Center
             style: v.style(ui.Style {
-                bg: .Some(t.bg_secondary)
-                pad: ui.Insets.xy(12.0, 8.0)
+                bg: .Some(t.bg)
+                pad: ui.Insets.xy(SPACE_SM, SPACE_XS)
                 radii: .Some(ui.CornerRadii.new(RADIUS, RADIUS, 0.0, 0.0))
             })
         },
         cols,
         |mut v| {
             for i in 0..labels.len() {
-                v.text_box("h-${i}", labels[i], .Fill, .Hug, head_st)
+                v.col_ix(i, ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                    v.text_box("h", labels[i], .Fill, .Hug, head_st)
+                })
             }
         },
     )
 }
 
-/// Harmo Table data row aligned on the same `cols` grid tracks as `table_header`.
+/// Configuration for `harmo.table_row`.
+@derive(Copy)
+pub struct TableRowSpec {
+    pub highlighted: bool = false
+    /// When true, applies subtle `bg_hover` feedback on hover (for clickable/navigable rows).
+    pub interactive: bool = false
+}
+
+/// Harmo Table data row (`table.scss`): `xy(16, 12)` padding aligned on `cols` grid tracks.
 @inline
 pub fn table_row<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     cols: [ui.GridTrack],
-    highlighted: bool,
+    spec: TableRowSpec,
     t: Tokens,
     cells: |mut ui.View<Msg>| -> (),
 ) {
+    let base_bg = if spec.highlighted { t.primary_tint } else { t.bg }
+    let hover_bg: Option<ui.Color> = if spec.interactive {
+        .Some(if spec.highlighted { t.primary_tint } else { t.bg_hover })
+    } else {
+        .None
+    }
     v.grid(
         key,
         ui.Box {
@@ -281,9 +306,9 @@ pub fn table_row<Msg>(
             gap: SPACE_XS
             align: .Center
             style: v.style(ui.Style {
-                bg: .Some(if highlighted { t.primary_tint } else { t.bg })
-                hover_bg: .Some(if highlighted { t.primary_tint } else { t.bg_hover })
-                pad: ui.Insets.xy(12.0, 10.0)
+                bg: .Some(base_bg)
+                hover_bg
+                pad: ui.Insets.xy(SPACE_SM, 12.0)
             })
         },
         cols,

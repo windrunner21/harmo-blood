@@ -1,4 +1,5 @@
-// Harmo structural surfaces: Card, Section, Divider, StatGroup/StatTile, and EmptyState.
+// Harmo structural surfaces: Card, Section, Divider, StatGroup/StatTile, and EmptyState
+// — matching @harmo-ui/css 1-to-1.
 namespace harmo
 
 /// Surface style for `harmo.card`.
@@ -44,7 +45,8 @@ pub struct SectionSpec {
     pub description: str = ""
 }
 
-/// Harmo Section: title, optional description, optional right-hand action slot, over body content.
+/// Harmo Section (`section.scss`): 20 pt Bold title, 14 pt secondary description, right-aligned
+/// action slot, 1 pt bottom header divider, and 26 pt vertical rhythm before body content.
 @inline
 pub fn section<Msg>(
     mut v: ui.View<Msg>,
@@ -54,35 +56,38 @@ pub fn section<Msg>(
     actions: |mut ui.View<Msg>| -> (),
     body: |mut ui.View<Msg>| -> (),
 ) {
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_XS }, |mut v| {
-        v.row("head", ui.Box { w: .Fill, h: .Hug, gap: SPACE_SM, align: .Center }, |mut v| {
-            v.col("titles", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
-                v.text_box(
-                    "title",
-                    spec.title,
-                    .Fill,
-                    .Hug,
-                    v.style(ui.Style {
-                        font: ui.Font.sized(FONT_BASE, ui.FACE_SEMIBOLD)
-                        color: .Some(t.text)
-                    }),
-                )
-                if spec.description != "" {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_MD }, |mut v| {
+        v.col("head-wrap", ui.Box { w: .Fill, h: .Hug, gap: SPACE_XS }, |mut v| {
+            v.row("head", ui.Box { w: .Fill, h: .Hug, gap: SPACE_SM, align: .Center }, |mut v| {
+                v.col("titles", ui.Box { w: .Fill, h: .Hug, gap: SPACE_2XS }, |mut v| {
                     v.text_box(
-                        "desc",
-                        spec.description,
+                        "title",
+                        spec.title,
                         .Fill,
                         .Hug,
                         v.style(ui.Style {
-                            font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR)
-                            color: .Some(t.text_tertiary)
+                            font: ui.Font.sized(FONT_LG, ui.FACE_BOLD)
+                            color: .Some(t.text)
                         }),
                     )
-                }
+                    if spec.description != "" {
+                        v.text_box(
+                            "desc",
+                            spec.description,
+                            .Fill,
+                            .Hug,
+                            v.style(ui.Style {
+                                font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+                                color: .Some(t.text_secondary)
+                            }),
+                        )
+                    }
+                })
+                v.row("actions", ui.Box { w: .Hug, h: .Hug, gap: SPACE_XS, align: .Center }, |mut v| {
+                    actions(mut v)
+                })
             })
-            v.row("actions", ui.Box { w: .Hug, h: .Hug, gap: SPACE_2XS, align: .Center }, |mut v| {
-                actions(mut v)
-            })
+            divider(mut v, "rule", t)
         })
         body(mut v)
     })
@@ -103,7 +108,8 @@ pub fn divider<Msg>(mut v: ui.View<Msg>, key: str, t: Tokens) {
     )
 }
 
-/// Harmo Stat Group: 24 pt-radius secondary tray holding crisp 8 pt-radius Stat tiles.
+/// Harmo Stat Group (`stat.scss`): 24 pt-radius secondary tray holding crisp 8 pt-radius Stat tiles.
+/// Uses a consistent 1 pt border width across all modes so mode switching never shifts layout.
 @inline
 pub fn stat_group<Msg>(
     mut v: ui.View<Msg>,
@@ -119,7 +125,7 @@ pub fn stat_group<Msg>(
             gap: SPACE_SM
             style: v.style(ui.Style {
                 bg: .Some(t.bg_secondary)
-                border_w: if t.mode is .Blood { 1.0 } else { 0.0 }
+                border_w: 1.0
                 border: .Some(if t.mode is .Blood { t.border } else { ui.Color.clear() })
                 radius: RADIUS_STAT_TRAY
                 pad: ui.Insets.all(SPACE_SM)
@@ -138,7 +144,8 @@ pub struct StatSpec {
     pub caption: str = ""
 }
 
-/// One Harmo Stat tile inside a `stat_group`.
+/// One Harmo Stat tile inside a `stat_group` (`stat.scss`: regular 20 pt value, sans trend pill,
+/// secondary caption, consistent 1 pt border slot across all modes).
 pub fn stat_tile<Msg>(mut v: ui.View<Msg>, key: str, spec: StatSpec, t: Tokens) {
     v.col(
         key,
@@ -148,7 +155,7 @@ pub fn stat_tile<Msg>(mut v: ui.View<Msg>, key: str, spec: StatSpec, t: Tokens) 
             gap: SPACE_2XS
             style: v.style(ui.Style {
                 bg: .Some(t.bg)
-                border_w: if t.mode is .Blood { 1.0 } else { 0.0 }
+                border_w: 1.0
                 border: .Some(if t.mode is .Blood { t.border } else { ui.Color.clear() })
                 radius: RADIUS
                 pad: ui.Insets.all(SPACE_SM)
@@ -175,7 +182,7 @@ pub fn stat_tile<Msg>(mut v: ui.View<Msg>, key: str, spec: StatSpec, t: Tokens) 
                                 border_w: 1.0
                                 border: .Some(t.border)
                                 radius: RADIUS
-                                pad: ui.Insets.xy(8.0, 4.0)
+                                pad: ui.Insets.xy(8.0, 3.0)
                             })
                         },
                         |mut v| {
@@ -183,7 +190,7 @@ pub fn stat_tile<Msg>(mut v: ui.View<Msg>, key: str, spec: StatSpec, t: Tokens) 
                                 "t",
                                 spec.trend,
                                 v.style(ui.Style {
-                                    font: ui.Font.sized(FONT_2XS, ui.FACE_MONO)
+                                    font: ui.Font.sized(FONT_2XS, ui.FACE_REGULAR)
                                     text_trim: .Cap
                                     color: .Some(t.text)
                                 }),
@@ -196,7 +203,7 @@ pub fn stat_tile<Msg>(mut v: ui.View<Msg>, key: str, spec: StatSpec, t: Tokens) 
                 "value",
                 spec.value,
                 v.style(ui.Style {
-                    font: ui.Font.sized(FONT_LG, ui.FACE_SEMIBOLD)
+                    font: ui.Font.sized(FONT_LG, ui.FACE_REGULAR)
                     color: .Some(t.text)
                 }),
             )
@@ -206,7 +213,7 @@ pub fn stat_tile<Msg>(mut v: ui.View<Msg>, key: str, spec: StatSpec, t: Tokens) 
                     spec.caption,
                     v.style(ui.Style {
                         font: ui.Font.sized(FONT_2XS, ui.FACE_REGULAR)
-                        color: .Some(t.text_tertiary)
+                        color: .Some(t.text_secondary)
                     }),
                 )
             }
@@ -214,89 +221,130 @@ pub fn stat_tile<Msg>(mut v: ui.View<Msg>, key: str, spec: StatSpec, t: Tokens) 
     )
 }
 
-/// Configuration for `harmo.empty_state`.
+/// Configuration for `harmo.empty_state` and `harmo.empty_state_with_action`.
 pub struct EmptyStateSpec {
     pub icon: Icon = .Search
     pub title: str
     pub description: str = ""
     pub action_label: str = ""
+    /// Optional subtle card frame around the empty state (Harmo defaults to frameless).
+    pub framed: bool = false
 }
 
-/// Harmo Empty State: centered vector icon medallion, title, description, and optional action button.
+priv fn draw_empty_state_content<Msg>(mut v: ui.View<Msg>, spec: EmptyStateSpec, t: Tokens) {
+    v.row(
+        "tile",
+        ui.Box {
+            w: .Fixed { pt: 40.0 }
+            h: .Fixed { pt: 40.0 }
+            align: .Center
+            justify: .Center
+            style: v.style(ui.Style {
+                bg: .Some(t.bg_secondary)
+                radius: RADIUS
+            })
+        },
+        |mut v| {
+            v.decorative()
+            icon(mut v, "ic", spec.icon, 24.0, t.primary)
+        },
+    )
+    v.col(
+        "copy",
+        ui.Box {
+            w: .Fill
+            h: .Hug
+            gap: SPACE_2XS
+            align: .Center
+            style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: SPACE_SM, right: 0.0, bottom: 0.0 } })
+        },
+        |mut v| {
+            v.text(
+                "title",
+                spec.title,
+                v.style(ui.Style {
+                    font: ui.Font.aligned(FONT_LG, ui.FACE_BOLD, .Center)
+                    color: .Some(t.text)
+                }),
+            )
+            if spec.description != "" {
+                v.row("desc-wrap", ui.Box { w: .Fill, h: .Hug, max_w: 400.0, justify: .Center }, |mut v| {
+                    v.text_box(
+                        "desc",
+                        spec.description,
+                        .Fill,
+                        .Hug,
+                        v.style(ui.Style {
+                            font: ui.Font.aligned(FONT_SM, ui.FACE_REGULAR, .Center)
+                            color: .Some(t.text_secondary)
+                        }),
+                    )
+                })
+            }
+        },
+    )
+}
+
+priv fn empty_state_style<Msg>(mut v: ui.View<Msg>, framed: bool, t: Tokens) -> ui.StyleId {
+    if framed {
+        v.style(ui.Style {
+            bg: .Some(t.bg_secondary)
+            border_w: 1.0
+            border: .Some(t.border)
+            radius: RADIUS
+            pad: ui.Insets.xy(SPACE_MD, SPACE_LG)
+        })
+    } else {
+        v.style(ui.Style { pad: ui.Insets.xy(SPACE_MD, SPACE_LG) })
+    }
+}
+
+/// Actionless Harmo Empty State (`empty-state.scss`): frameless by default, 40x40 tinted icon
+/// tile with 24 pt `primary` icon, 20 pt Bold title, and responsive max-400 pt description.
 pub fn empty_state<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: EmptyStateSpec,
+    t: Tokens,
+) {
+    let st = empty_state_style(mut v, spec.framed, t)
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0, align: .Center, style: st }, |mut v| {
+        draw_empty_state_content(mut v, spec, t)
+    })
+}
+
+/// Harmo Empty State with a trailing call-to-action button (`26 pt` top margin per `empty-state.scss`).
+pub fn empty_state_with_action<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     spec: EmptyStateSpec,
     t: Tokens,
     move action_msg: Msg,
 ) {
-    v.col(
-        key,
-        ui.Box {
-            w: .Fill
-            h: .Hug
-            gap: SPACE_XS
-            align: .Center
-            style: v.style(ui.Style {
-                bg: .Some(t.bg_secondary)
-                border_w: 1.0
-                border: .Some(t.border)
-                radius: RADIUS
-                pad: ui.Insets.xy(SPACE_MD, SPACE_LG)
-            })
-        },
-        |mut v| {
+    let st = empty_state_style(mut v, spec.framed, t)
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0, align: .Center, style: st }, |mut v| {
+        draw_empty_state_content(mut v, spec, t)
+        if spec.action_label != "" {
             v.row(
-                "medallion",
+                "cta-wrap",
                 ui.Box {
-                    w: .Fixed { pt: 44.0 }
-                    h: .Fixed { pt: 44.0 }
-                    align: .Center
-                    justify: .Center
-                    style: v.style(ui.Style {
-                        bg: .Some(t.bg)
-                        border_w: 1.0
-                        border: .Some(t.border)
-                        corners: .Circle
-                    })
+                    w: .Hug
+                    h: .Hug
+                    style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: SPACE_MD, right: 0.0, bottom: 0.0 } })
                 },
                 |mut v| {
-                    v.decorative()
-                    icon(mut v, "ic", spec.icon, 22.0, t.text_tertiary)
+                    button(
+                        mut v,
+                        "cta",
+                        spec.action_label,
+                        ButtonSpec { variant: .Secondary, size: .Default },
+                        t,
+                        move action_msg,
+                    )
                 },
             )
-            v.text(
-                "title",
-                spec.title,
-                v.style(ui.Style {
-                    font: ui.Font.aligned(FONT_BASE, ui.FACE_SEMIBOLD, .Center)
-                    color: .Some(t.text)
-                }),
-            )
-            if spec.description != "" {
-                v.text_box(
-                    "desc",
-                    spec.description,
-                    .Fixed { pt: 360.0 },
-                    .Hug,
-                    v.style(ui.Style {
-                        font: ui.Font.aligned(FONT_SM, ui.FACE_REGULAR, .Center)
-                        color: .Some(t.text_secondary)
-                    }),
-                )
-            }
-            if spec.action_label != "" {
-                button(
-                    mut v,
-                    "cta",
-                    spec.action_label,
-                    ButtonSpec { variant: .Secondary, size: .Small },
-                    t,
-                    move action_msg,
-                )
-            } else {
-                let _ = move action_msg
-            }
-        },
-    )
+        } else {
+            let _ = move action_msg
+        }
+    })
 }

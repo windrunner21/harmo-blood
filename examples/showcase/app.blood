@@ -1,10 +1,11 @@
 // Harmo Native Desktop Showcase built strictly over `harmo`'s public API.
-// Highlights Blood's obsidian-and-crimson aesthetic alongside Harmo Light and Dark:
-//   - Collapsible spring Sidebar rail (`[` toggles collapse)
-//   - Overview dashboard (KPI Stat tray, Banner, Settings switches, spring Meter, Channel health)
-//   - Conversations view (Search input, Segmented filter, Data Table, Empty State)
-//   - Components gallery (Field validation, 3-state Checkbox, RadioGroup, Buttons, Badges, Avatars, Kbd)
-//   - Alerts view + Right Drawer + Modal Dialog + Sonner-style stacked GPU Toaster
+// Highlights Blood's official `ui.tokens` slate-and-crimson palette alongside Harmo Light and Dark:
+//   - Collapsible spring Sidebar rail (`Ctrl+[` / `Cmd+[` toggles collapse)
+//   - Overview dashboard (KPI Stat tray, Banner, Settings switches, segmented Meter, Channel health)
+//   - Conversations view (Search input, Harmo Segmented filter, Data Table, Empty State)
+//   - Components gallery (Field validation, 3-state Checkbox, RadioGroup, Tabs, Segmented + Sliding,
+//     Meter + MeterBar, Buttons, Badges, Avatars, Kbd)
+//   - Alerts view + Right Drawer with footer + Modal Dialog + Sonner-style stacked GPU Toaster
 namespace harmo.showcase
 
 /// Active navigation view in the desktop sidebar.
@@ -21,6 +22,8 @@ pub enum Msg {
     SetPage(Page)
     ToggleSidebar
     SetPeriod(u64)
+    SetCompTab(u64)
+    SetCompSeg(u64)
     ToggleRule(u64)
     SetSearch(str)
     ClearSearch
@@ -36,11 +39,14 @@ pub enum Msg {
     OpenPauseDialog
     ClosePauseDialog
     ConfirmPauseQueue
+    ResumeQueue
     OpenDrawer
     CloseDrawer
     SetDraftName(str)
     SetDraftDesc(str)
     SaveCustomRule
+    SetToastHovered(bool)
+    AutoDismissToast(u64)
     DismissToast(u64)
 }
 
@@ -72,9 +78,12 @@ priv struct Ticket {
 pub struct Model {
     pub mode: harmo.Mode = .Blood
     pub accent: harmo.Accent = .Red
+    pub user_picked_accent: bool = false
     pub page: Page = .Overview
     pub sidebar_collapsed: bool = false
     pub period: u64 = 0u64
+    pub comp_tab: u64 = 0u64
+    pub comp_seg: u64 = 1u64
     pub rules: [bool; 3] = [true, true, false]
     pub custom_rule_enabled: bool = false
     pub custom_rule_name: str = ""
@@ -90,12 +99,17 @@ pub struct Model {
     pub drawer_open: bool = false
     pub draft_name: str = ""
     pub draft_desc: str = ""
+    pub draft_error: str = ""
     pub toasts: Vec<harmo.ToastEntry> = []
+    pub toast_hovered: bool = false
     pub toast_seq: u64 = 0u64
 }
 
 priv const PERIOD_LABELS: [str; 3] = ["7d", "30d", "90d"]
 priv const FILTER_LABELS: [str; 3] = ["All", "Open", "Resolved"]
+priv const COMP_TAB_LABELS: [str; 3] = ["Inputs", "Controls", "Meters"]
+priv const COMP_TAB_WIDTHS: [f32; 3] = [68.0, 76.0, 68.0]
+priv const DENSITY_LABELS: [str; 3] = ["Compact", "Default", "Relaxed"]
 priv const ROUTING_LABELS: [str; 3] = [
     "Round robin across online agents",
     "Least busy with matching language",
@@ -111,7 +125,7 @@ priv const RULE_DESCS: [str; 3] = [
     "Suggest drafts from your help center.",
     "Batch low-priority alerts overnight.",
 ]
-priv const TICKET_HEADERS: [str; 5] = ["CUSTOMER", "CONVERSATION", "STATUS", "PRIORITY", "SLA"]
+priv const TICKET_HEADERS: [str; 5] = ["Customer", "Conversation", "Status", "Priority", "SLA"]
 priv const TICKET_COLS: [ui.GridTrack; 5] = [
     .Fr { n: 1.5 },
     .Fr { n: 2.3 },
@@ -214,15 +228,14 @@ priv fn toast_copy(kind: ToastKind, custom_name: str) -> (harmo.StatusKind, str,
     }
 }
 
-priv fn matches_ticket(tk: Ticket, query: str, filter: u64) -> bool {
+priv fn matches_ticket_lower(tk: Ticket, lower_q: str, filter: u64) -> bool {
     if filter == 1u64 && !tk.is_open { return false }
     if filter == 2u64 && tk.is_open { return false }
-    let q = std.text.ascii_lower_str(query.trim())
-    if q.len() == 0u64 { return true }
-    std.text.ascii_lower_str(tk.customer).contains(q)
-        || std.text.ascii_lower_str(tk.subject).contains(q)
-        || std.text.ascii_lower_str(tk.priority).contains(q)
-        || std.text.ascii_lower_str(tk.status_label).contains(q)
+    if lower_q.len() == 0u64 { return true }
+    std.text.ascii_lower_str(tk.customer).contains(lower_q)
+        || std.text.ascii_lower_str(tk.subject).contains(lower_q)
+        || std.text.ascii_lower_str(tk.priority).contains(lower_q)
+        || std.text.ascii_lower_str(tk.status_label).contains(lower_q)
 }
 
 priv fn draw_overview(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
@@ -233,7 +246,13 @@ priv fn draw_overview(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
         + (if s.rules[1] { 1u64 } else { 0u64 })
         + (if s.rules[2] { 1u64 } else { 0u64 })
         + (if has_custom && s.custom_rule_enabled { 1u64 } else { 0u64 })
-    let coverage: f32 = active_rules.to_f32() / total_rules.to_f32()
+    let meter_kind: harmo.StatusKind = if active_rules == 0u64 {
+        .Error
+    } else if active_rules < total_rules {
+        .Warning
+    } else {
+        .Success
+    }
     let section_title_st = v.style(ui.Style {
         font: ui.Font.sized(harmo.FONT_BASE, ui.FACE_MEDIUM)
         color: .Some(t.text)
@@ -293,7 +312,12 @@ priv fn draw_overview(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                         .OpenDrawer,
                     )
                 })
-                harmo.meter(mut v, "coverage", coverage, t)
+                harmo.meter(
+                    mut v,
+                    "coverage",
+                    harmo.MeterSpec { segments: total_rules, filled: active_rules, kind: meter_kind },
+                    t,
+                )
                 harmo.divider(mut v, "d-top", t)
                 for i in 0..3u64 {
                     if i > 0u64 { harmo.divider(mut v, "d-${i}", t) }
@@ -332,7 +356,7 @@ priv fn draw_overview(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                     v.text("h", "Channel health", section_title_st)
                     v.space()
                     v.row("team", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }, |mut v| {
-                        harmo.avatar(mut v, "a1", harmo.AvatarSpec { initials: "IH", size: 24.0, accent: .Some(.Red) }, t)
+                        harmo.avatar(mut v, "a1", harmo.AvatarSpec { initials: "IH", size: 24.0 }, t)
                         harmo.avatar(mut v, "a2", harmo.AvatarSpec { initials: "SR", size: 24.0, accent: .Some(.Blue) }, t)
                         harmo.avatar(mut v, "a3", harmo.AvatarSpec { initials: "AK", size: 24.0, accent: .Some(.Teal) }, t)
                     })
@@ -377,7 +401,7 @@ priv fn draw_overview(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                         if s.queue_paused { "Resume queue" } else { "Pause queue" },
                         harmo.ButtonSpec { variant: .Secondary, size: .Default, destructive: !s.queue_paused },
                         t,
-                        if s.queue_paused { .ConfirmPauseQueue } else { .OpenPauseDialog },
+                        if s.queue_paused { .ResumeQueue } else { .OpenPauseDialog },
                     )
                 })
             }
@@ -387,9 +411,13 @@ priv fn draw_overview(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
 
 priv fn draw_conversations(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
     let tickets = sample_tickets()
+    let lower_q = std.text.ascii_lower_str(s.search.trim())
+    let mask: [bool; 5] = [false, false, false, false, false]
     let shown: u64 = 0u64
-    for i in 0..tickets.len() {
-        if matches_ticket(tickets[i], s.search, s.ticket_filter) { shown += 1u64 }
+    for i in 0..5u64 {
+        let ok = matches_ticket_lower(tickets[i], lower_q, s.ticket_filter)
+        mask[i] = ok
+        if ok { shown += 1u64 }
     }
     let name_st = v.style(ui.Style {
         font: ui.Font.sized(harmo.FONT_SM, ui.FACE_MEDIUM)
@@ -421,17 +449,17 @@ priv fn draw_conversations(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                     harmo.search_input(
                         mut v,
                         "q",
-                        harmo.SearchSpec { placeholder: "Filter tickets by name or topic...", value: s.search.clone(), shortcut: "/" },
+                        harmo.SearchSpec { placeholder: "Filter tickets by name or topic...", value: s.search.clone() },
                         t,
                         .ClearSearch,
                         |move txt| .SetSearch(move txt),
                     )
                 })
-                harmo.segmented_sliding(mut v, "tf", FILTER_LABELS, 68.0, s.ticket_filter, t) { idx => .SetTicketFilter(idx) }
+                harmo.segmented(mut v, "tf", FILTER_LABELS, s.ticket_filter, .Small, t) { idx => .SetTicketFilter(idx) }
             })
 
             if shown == 0u64 {
-                harmo.empty_state(
+                harmo.empty_state_with_action(
                     mut v,
                     "empty",
                     harmo.EmptyStateSpec {
@@ -460,11 +488,11 @@ priv fn draw_conversations(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                     },
                     |mut v| {
                         harmo.table_header(mut v, "th", TICKET_HEADERS, TICKET_COLS, t)
-                        for i in 0..tickets.len() {
+                        for i in 0..5u64 {
+                            if !mask[i] { continue }
                             let tk = tickets[i]
-                            if !matches_ticket(tk, s.search, s.ticket_filter) { continue }
                             harmo.divider(mut v, "td-${i}", t)
-                            harmo.table_row(mut v, "tr-${i}", TICKET_COLS, false, t) { mut v =>
+                            harmo.table_row(mut v, "tr-${i}", TICKET_COLS, harmo.TableRowSpec {}, t) { mut v =>
                                 v.row("cust", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
                                     harmo.avatar(mut v, "av", harmo.AvatarSpec { initials: tk.initials.clone(), size: 24.0, accent: .Some(tk.accent) }, t)
                                     v.text_box("nm", tk.customer, .Fill, .Hug, name_st)
@@ -487,11 +515,22 @@ priv fn draw_components(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
         font: ui.Font.sized(harmo.FONT_BASE, ui.FACE_MEDIUM)
         color: .Some(t.text)
     })
+    let muted_st = v.style(ui.Style {
+        font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR)
+        color: .Some(t.text_tertiary)
+    })
     let slug_err: str = if s.workspace_slug.len() < 3u64 {
         "Slug must be at least 3 characters."
     } else {
         ""
     }
+    let bar_ratio: f32 = match s.comp_seg {
+        0u64 => 0.35
+        1u64 => 0.68
+        _ => 0.94
+    }
+
+    harmo.tabs(mut v, "comp-tabs", COMP_TAB_LABELS, COMP_TAB_WIDTHS, s.comp_tab, t) { i => .SetCompTab(i) }
 
     v.row("gal-grid", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Start }, |mut v| {
         v.col("g-left", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM }, |mut v| {
@@ -522,6 +561,20 @@ priv fn draw_components(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                     harmo.checkbox(mut v, "c1", harmo.CheckboxSpec { label: "Channel webhooks (mixed)", state: s.checks[1] }, t, .CycleCheckbox(1u64))
                     harmo.checkbox(mut v, "c2", harmo.CheckboxSpec { label: "Weekly SLA digest", state: s.checks[2] }, t, .CycleCheckbox(2u64))
                 }
+            }
+
+            harmo.card(mut v, "meter-card", .Raised, t) { mut v =>
+                v.text("h", "Segmented & spring meters", title_st)
+                harmo.segmented(mut v, "density", DENSITY_LABELS, s.comp_seg, .Small, t) { i => .SetCompSeg(i) }
+                v.text("m1-l", "Harmo discrete segmented meter (4 steps)", muted_st)
+                harmo.meter(
+                    mut v,
+                    "m-seg",
+                    harmo.MeterSpec { segments: 4u64, filled: s.comp_seg + 2u64, kind: .Success },
+                    t,
+                )
+                v.text("m2-l", "Native 120fps continuous spring meter bar", muted_st)
+                harmo.meter_bar(mut v, "m-bar", bar_ratio, t)
             }
         })
 
@@ -554,13 +607,13 @@ priv fn draw_components(s: Model, mut v: ui.View<Msg>, t: harmo.Tokens) {
                     harmo.badge(mut v, "bg5", "Danger", .Danger, t)
                 })
                 v.row("ak-row", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
-                    harmo.avatar(mut v, "av1", harmo.AvatarSpec { initials: "IH", size: 28.0 }, t)
-                    harmo.avatar(mut v, "av2", harmo.AvatarSpec { initials: "BL", size: 28.0, accent: .Some(.Red) }, t)
-                    harmo.avatar(mut v, "av3", harmo.AvatarSpec { initials: "UI", size: 28.0, accent: .Some(.Blue) }, t)
+                    harmo.avatar(mut v, "av1", harmo.AvatarSpec { initials: "IH", size: 32.0 }, t)
+                    harmo.avatar(mut v, "av2", harmo.AvatarSpec { initials: "BL", size: 32.0, accent: .Some(.Red) }, t)
+                    harmo.avatar(mut v, "av3", harmo.AvatarSpec { initials: "UI", size: 32.0, accent: .Some(.Blue) }, t)
                     v.space()
-                    harmo.kbd(mut v, "k1", "1-4", t)
-                    harmo.kbd(mut v, "k2", "[", t)
-                    harmo.kbd(mut v, "k3", "T", t)
+                    harmo.kbd(mut v, "k1", "^1-4", t)
+                    harmo.kbd(mut v, "k2", "^[", t)
+                    harmo.kbd(mut v, "k3", "^T", t)
                     harmo.kbd(mut v, "k4", "Esc", t)
                 })
             }
@@ -574,7 +627,7 @@ priv fn draw_alerts(mut v: ui.View<Msg>, t: harmo.Tokens) {
         "alerts-sec",
         harmo.SectionSpec {
             title: "Active incidents & toaster deck"
-            description: "Trigger multiple toasts and hover the bottom deck to inspect 120fps Sonner fan-out."
+            description: "Trigger multiple toasts and hover the bottom deck to inspect 120fps Sonner fan-out and auto-dismiss pause."
         },
         t,
         |mut v| {
@@ -610,14 +663,15 @@ priv fn draw_alerts(mut v: ui.View<Msg>, t: harmo.Tokens) {
 /// Renders one complete frame of the Harmo Blood desktop showcase.
 pub fn draw(s: Model, mut v: ui.View<Msg>) {
     let t = harmo.Tokens.resolve(s.mode, s.accent)
+    let cmd = ui.Mods { cmd: true }
 
     if !s.drawer_open && !s.pause_dialog_open {
-        v.key(.Char { ch: 't' }, ui.Mods {}, .CycleMode)
-        v.key(.Char { ch: '[' }, ui.Mods {}, .ToggleSidebar)
-        v.key(.Char { ch: '1' }, ui.Mods {}, .SetPage(.Overview))
-        v.key(.Char { ch: '2' }, ui.Mods {}, .SetPage(.Conversations))
-        v.key(.Char { ch: '3' }, ui.Mods {}, .SetPage(.Components))
-        v.key(.Char { ch: '4' }, ui.Mods {}, .SetPage(.Alerts))
+        v.key(.Char { ch: 't' }, cmd, .CycleMode)
+        v.key(.Char { ch: '[' }, cmd, .ToggleSidebar)
+        v.key(.Char { ch: '1' }, cmd, .SetPage(.Overview))
+        v.key(.Char { ch: '2' }, cmd, .SetPage(.Conversations))
+        v.key(.Char { ch: '3' }, cmd, .SetPage(.Components))
+        v.key(.Char { ch: '4' }, cmd, .SetPage(.Alerts))
     }
 
     let muted_st = v.style(ui.Style {
@@ -646,7 +700,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                     t,
                     .ToggleSidebar,
                 ) { mut v =>
-                    harmo.sidebar_section_label(mut v, "sec-main", "WORKSPACE", s.sidebar_collapsed, t)
+                    harmo.sidebar_section_label(mut v, "sec-main", "Workspace", s.sidebar_collapsed, t)
                     harmo.sidebar_item(
                         mut v,
                         "nav-overview",
@@ -678,7 +732,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                         harmo.SidebarItemSpec {
                             label: "Components"
                             icon: .Layers
-                            badge: "27"
+                            badge: "29"
                             active: s.page is .Components
                             collapsed: s.sidebar_collapsed
                         },
@@ -744,7 +798,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                                     "title",
                                     page_title(s.page),
                                     v.style(ui.Style {
-                                        font: ui.Font.sized(harmo.FONT_LG, ui.FACE_SEMIBOLD)
+                                        font: ui.Font.sized(harmo.FONT_LG, ui.FACE_BOLD)
                                         color: .Some(t.text)
                                     }),
                                 )
@@ -811,11 +865,11 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                             )
                             v.space()
                             v.row("hints", ui.Box { w: .Hug, h: .Hug, gap: harmo.SPACE_2XS, align: .Center }, |mut v| {
-                                harmo.kbd(mut v, "k-nav", "1-4", t)
+                                harmo.kbd(mut v, "k-nav", "^1-4", t)
                                 v.text("l-nav", "views", muted_st)
-                                harmo.kbd(mut v, "k-sb", "[", t)
+                                harmo.kbd(mut v, "k-sb", "^[", t)
                                 v.text("l-sb", "sidebar", muted_st)
-                                harmo.kbd(mut v, "k-th", "T", t)
+                                harmo.kbd(mut v, "k-th", "^T", t)
                                 v.text("l-th", "mode", muted_st)
                             })
                         })
@@ -825,47 +879,59 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
         )
 
         // Right Drawer: Create a new Automation Rule
-        harmo.drawer(mut v, "rule-drawer", s.drawer_open, "New automation rule", 380.0, t, .CloseDrawer) { mut v =>
-            v.text_box(
-                "intro",
-                "Add a rule to this workspace. Press Escape or click outside to close.",
-                .Fill,
-                .Hug,
-                body_st,
-            )
-            harmo.text_input(
-                mut v,
-                "name-field",
-                harmo.InputSpec {
-                    label: "Rule name"
-                    placeholder: "e.g. Escalate VIP billing"
-                    value: s.draft_name.clone()
-                },
-                t,
-                |move text| .SetDraftName(move text),
-            )
-            harmo.text_input(
-                mut v,
-                "desc-field",
-                harmo.InputSpec {
-                    label: "Description"
-                    placeholder: "What this rule does when triggered"
-                    value: s.draft_desc.clone()
-                    optional_label: "Optional"
-                },
-                t,
-                |move text| .SetDraftDesc(move text),
-            )
-            v.spacer("fill", .Fixed { pt: 0.0 }, .Fill)
-            harmo.divider(mut v, "d-foot", t)
-            v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, justify: .End }, |mut v| {
+        harmo.drawer_with_footer(
+            mut v,
+            "rule-drawer",
+            harmo.DrawerSpec { open: s.drawer_open, title: "New automation rule", width: 420.0 },
+            t,
+            .CloseDrawer,
+            |mut v| {
+                v.text_box(
+                    "intro",
+                    "Add a rule to this workspace. Press Escape or click outside to close.",
+                    .Fill,
+                    .Hug,
+                    body_st,
+                )
+                harmo.text_input(
+                    mut v,
+                    "name-field",
+                    harmo.InputSpec {
+                        label: "Rule name"
+                        placeholder: "e.g. Escalate VIP billing"
+                        value: s.draft_name.clone()
+                        error: s.draft_error.clone()
+                    },
+                    t,
+                    |move text| .SetDraftName(move text),
+                )
+                harmo.text_input(
+                    mut v,
+                    "desc-field",
+                    harmo.InputSpec {
+                        label: "Description"
+                        placeholder: "What this rule does when triggered"
+                        value: s.draft_desc.clone()
+                        optional_label: "Optional"
+                    },
+                    t,
+                    |move text| .SetDraftDesc(move text),
+                )
+            },
+            |mut v| {
                 harmo.button(mut v, "cancel", "Cancel", harmo.ButtonSpec { variant: .Secondary }, t, .CloseDrawer)
                 harmo.button(mut v, "save", "Save rule", harmo.ButtonSpec { variant: .Primary }, t, .SaveCustomRule)
-            })
-        }
+            },
+        )
 
         // Modal Dialog: Confirm Pause Queue
-        harmo.dialog(mut v, "pause-dialog", s.pause_dialog_open, "Pause incoming queue?", t, .ClosePauseDialog) { mut v =>
+        harmo.dialog(
+            mut v,
+            "pause-dialog",
+            harmo.DialogSpec { open: s.pause_dialog_open, title: "Pause incoming queue?" },
+            t,
+            .ClosePauseDialog,
+        ) { mut v =>
             v.text_box(
                 "desc",
                 "New conversations will queue up without alerting agents until you resume. Existing active chats stay open.",
@@ -896,8 +962,17 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
             )
         }
 
-        // Sonner-style Stacked Harmo Toaster
-        harmo.toaster_stack(mut v, "toaster", s.toasts.view_of(), t, .Noop) { id => .DismissToast(id) }
+        // Sonner-style Stacked Harmo Toaster with pause-on-hover
+        harmo.toaster(
+            mut v,
+            "toaster",
+            s.toasts.view_of(),
+            s.toast_hovered,
+            t,
+            .Noop,
+            |h| .SetToastHovered(h),
+            |id| .DismissToast(id),
+        )
     })
 }
 
@@ -910,7 +985,19 @@ priv fn push_toast(mut s: Model, mut cmds: ui.Cmds<Msg>, kind: ToastKind) {
         s.toasts.drop_front(1u64)
     }
     s.toasts.push(harmo.ToastEntry { id, kind: status, title, description })
-    cmds.after(std.time.millis(5500), .DismissToast(id))
+    cmds.after(std.time.millis(4000), .AutoDismissToast(id))
+}
+
+priv fn remove_toast(mut s: Model, id: u64) {
+    for i in 0..s.toasts.len() {
+        if s.toasts[i].id == id {
+            let _ = s.toasts.try_remove(i)
+            break
+        }
+    }
+    if s.toasts.len() == 0u64 {
+        s.toast_hovered = false
+    }
 }
 
 priv fn next_check_state(st: harmo.CheckState) -> harmo.CheckState {
@@ -921,25 +1008,32 @@ priv fn next_check_state(st: harmo.CheckState) -> harmo.CheckState {
     }
 }
 
+priv fn apply_mode(mut s: Model, m: harmo.Mode) {
+    s.mode = m
+    if !s.user_picked_accent {
+        if m is .Blood { s.accent = .Red }
+        else if m is .Light && s.accent is .Red { s.accent = .Purple }
+    }
+}
+
 /// Pure Elm-style state reducer for the Harmo Blood desktop showcase.
 pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
         .Noop => {}
-        .SetMode(m) => {
-            s.mode = m
-            if m is .Blood { s.accent = .Red }
-            else if m is .Light && s.accent is .Red { s.accent = .Purple }
-        }
+        .SetMode(m) => apply_mode(mut s, m)
         .CycleMode => {
             let next = s.mode.next()
-            s.mode = next
-            if next is .Blood { s.accent = .Red }
-            else if next is .Light && s.accent is .Red { s.accent = .Purple }
+            apply_mode(mut s, next)
         }
-        .SetAccent(a) => s.accent = a
+        .SetAccent(a) => {
+            s.accent = a
+            s.user_picked_accent = true
+        }
         .SetPage(p) => s.page = p
         .ToggleSidebar => s.sidebar_collapsed = !s.sidebar_collapsed
         .SetPeriod(idx) => s.period = idx
+        .SetCompTab(idx) => s.comp_tab = idx
+        .SetCompSeg(idx) => s.comp_seg = idx
         .ToggleRule(i) => {
             if i < 3u64 { s.rules[i] = !s.rules[i] }
             else if i == 3u64 { s.custom_rule_enabled = !s.custom_rule_enabled }
@@ -963,35 +1057,56 @@ pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .OpenPauseDialog => s.pause_dialog_open = true
         .ClosePauseDialog => s.pause_dialog_open = false
         .ConfirmPauseQueue => {
+            if !s.pause_dialog_open { return move cmds }
             s.pause_dialog_open = false
-            s.queue_paused = !s.queue_paused
-            push_toast(mut s, mut cmds, if s.queue_paused { .QueuePaused } else { .QueueResumed })
+            s.queue_paused = true
+            push_toast(mut s, mut cmds, .QueuePaused)
+        }
+        .ResumeQueue => {
+            if !s.queue_paused { return move cmds }
+            s.queue_paused = false
+            push_toast(mut s, mut cmds, .QueueResumed)
         }
         .OpenDrawer => {
             s.drawer_open = true
+            s.draft_error = ""
             if s.draft_name.len() == 0u64 { s.draft_name = "Escalate VIP billing" }
             if s.draft_desc.len() == 0u64 { s.draft_desc = "Notify lead within 5 minutes." }
         }
-        .CloseDrawer => s.drawer_open = false
-        .SetDraftName(text) => s.draft_name = move text
+        .CloseDrawer => {
+            s.drawer_open = false
+            s.draft_error = ""
+        }
+        .SetDraftName(text) => {
+            s.draft_name = move text
+            if s.draft_name.trim().len() > 0u64 { s.draft_error = "" }
+        }
         .SetDraftDesc(text) => s.draft_desc = move text
         .SaveCustomRule => {
-            if s.draft_name.len() > 0u64 {
-                s.custom_rule_name = s.draft_name.clone()
-                s.custom_rule_desc = s.draft_desc.clone()
-                s.custom_rule_enabled = true
-                s.drawer_open = false
-                push_toast(mut s, mut cmds, .RuleAdded)
+            if !s.drawer_open { return move cmds }
+            let trimmed = s.draft_name.trim()
+            if trimmed.len() == 0u64 {
+                s.draft_error = "Rule name is required."
+                return move cmds
+            }
+            s.custom_rule_name = trimmed.clone()
+            s.custom_rule_desc = s.draft_desc.trim().clone()
+            s.custom_rule_enabled = true
+            s.drawer_open = false
+            s.draft_name = ""
+            s.draft_desc = ""
+            s.draft_error = ""
+            push_toast(mut s, mut cmds, .RuleAdded)
+        }
+        .SetToastHovered(h) => s.toast_hovered = h
+        .AutoDismissToast(id) => {
+            if s.toast_hovered {
+                cmds.after(std.time.millis(1200), .AutoDismissToast(id))
+            } else {
+                remove_toast(mut s, id)
             }
         }
-        .DismissToast(id) => {
-            for i in 0..s.toasts.len() {
-                if s.toasts[i].id == id {
-                    let _ = s.toasts.try_remove(i)
-                    break
-                }
-            }
-        }
+        .DismissToast(id) => remove_toast(mut s, id)
     }
     move cmds
 }

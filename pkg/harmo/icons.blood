@@ -1,6 +1,7 @@
 // Crisp GPU vector icons drawn via Blood's analytic SDF stroke canvas (`v.canvas_static`).
-// Paths and proportions match @harmo-ui/css and @harmo-ui/js (1.5px rounded-cap strokes on a
-// 20x20 grid, scaled cleanly to any point size with zero bitmap blur and zero per-frame allocs).
+// Paths and proportions match @harmo-ui/css and @harmo-ui/js on a 20x20 grid (exact 1.5pt
+// status strokes, 2.0pt checkbox checkmark, and 1.65pt UI strokes with a 1.35pt legibility
+// floor at compact sizes), rendered with zero bitmap blur and zero per-frame allocations.
 namespace harmo
 
 /// Built-in Harmo vector icon glyphs rendered directly on the GPU stroke pipeline.
@@ -52,7 +53,9 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
     let raw_w: f32 = 1.65 * k
     let sw: f32 = if raw_w < 1.35 { 1.35 } else { raw_w }
     let st = ui.canvas.StrokeStyle { width: sw, ink, caps: ui.CAP_ROUND }
-    let dot_st = ui.canvas.StrokeStyle { width: sw * 1.25, ink, caps: ui.CAP_ROUND }
+    let hst_w: f32 = if 1.5 * k < 1.25 { 1.25 } else { 1.5 * k }
+    let hst = ui.canvas.StrokeStyle { width: hst_w, ink, caps: ui.CAP_ROUND }
+    let dot_st = ui.canvas.StrokeStyle { width: hst_w * 1.25, ink, caps: ui.CAP_ROUND }
 
     match kind {
         .Close => {
@@ -60,12 +63,15 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             c.line(pt(15.0, 5.0, k), pt(5.0, 15.0, k), st)
         }
         .Check => {
-            let bold_st = ui.canvas.StrokeStyle { width: sw * 1.15, ink, caps: ui.CAP_ROUND }
-            c.line(pt(4.5, 10.5, k), pt(8.4, 14.3, k), bold_st)
-            c.line(pt(8.4, 14.3, k), pt(15.8, 6.2, k), bold_st)
+            // Exact Harmo checkbox.scss checkmark proportion (2px stroke on 14x14 -> ~2.0*k)
+            let chk_w: f32 = if 2.15 * k < 1.6 { 1.6 } else { 2.15 * k }
+            let bold_st = ui.canvas.StrokeStyle { width: chk_w, ink, caps: ui.CAP_ROUND }
+            c.line(pt(4.2, 10.4, k), pt(8.2, 14.4, k), bold_st)
+            c.line(pt(8.2, 14.4, k), pt(16.0, 6.0, k), bold_st)
         }
         .Minus => {
-            let bold_st = ui.canvas.StrokeStyle { width: sw * 1.15, ink, caps: ui.CAP_ROUND }
+            let dash_w: f32 = if 2.15 * k < 1.6 { 1.6 } else { 2.15 * k }
+            let bold_st = ui.canvas.StrokeStyle { width: dash_w, ink, caps: ui.CAP_ROUND }
             c.line(pt(5.0, 10.0, k), pt(15.0, 10.0, k), bold_st)
         }
         .Search => {
@@ -127,22 +133,19 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             c.arc(pt(10.0, 15.2, k), 1.9 * k, 0.25, 2.89, st)
         }
         .StatusSuccess => {
-            // Exact Harmo toast.ts success SVG (20x20: circle r=8.4 + checkmark)
-            let hst = ui.canvas.StrokeStyle { width: 1.55 * k, ink, caps: ui.CAP_ROUND }
-            c.arc(pt(10.0, 10.0, k), 8.4 * k, 0.0, ui.motion.TAU, hst)
+            // Exact Harmo toast.ts success SVG (20x20: 1.5pt circle r=8.7 + checkmark)
+            c.arc(pt(10.0, 10.0, k), 8.7 * k, 0.0, ui.motion.TAU, hst)
             c.line(pt(6.5, 10.25, k), pt(8.75, 12.5, k), hst)
             c.line(pt(8.75, 12.5, k), pt(13.5, 7.75, k), hst)
         }
         .StatusError => {
-            // Exact Harmo toast.ts error SVG (20x20: circle r=8.4 + X)
-            let hst = ui.canvas.StrokeStyle { width: 1.55 * k, ink, caps: ui.CAP_ROUND }
-            c.arc(pt(10.0, 10.0, k), 8.4 * k, 0.0, ui.motion.TAU, hst)
+            // Exact Harmo toast.ts error SVG (20x20: 1.5pt circle r=8.7 + X)
+            c.arc(pt(10.0, 10.0, k), 8.7 * k, 0.0, ui.motion.TAU, hst)
             c.line(pt(7.0, 7.0, k), pt(13.0, 13.0, k), hst)
             c.line(pt(13.0, 7.0, k), pt(7.0, 13.0, k), hst)
         }
         .StatusWarning => {
             // Exact Harmo toast.ts warning SVG (rounded triangle + exclamation stem + dot)
-            let hst = ui.canvas.StrokeStyle { width: 1.55 * k, ink, caps: ui.CAP_ROUND }
             c.quad_bezier(pt(8.7, 4.6, k), pt(10.0, 2.3, k), pt(11.3, 4.6, k), hst)
             c.line(pt(11.3, 4.6, k), pt(17.1, 14.6, k), hst)
             c.quad_bezier(pt(17.1, 14.6, k), pt(18.4, 17.0, k), pt(15.7, 17.2, k), hst)
@@ -153,9 +156,8 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             c.line(pt(10.0, 14.1, k), pt(10.0, 14.14, k), dot_st)
         }
         .StatusInfo => {
-            // Exact Harmo toast.ts info SVG (outline circle + top dot + vertical stem)
-            let hst = ui.canvas.StrokeStyle { width: 1.55 * k, ink, caps: ui.CAP_ROUND }
-            c.arc(pt(10.0, 10.0, k), 8.4 * k, 0.0, ui.motion.TAU, hst)
+            // Exact Harmo toast.ts info SVG (outline circle r=8.7 + top dot + vertical stem)
+            c.arc(pt(10.0, 10.0, k), 8.7 * k, 0.0, ui.motion.TAU, hst)
             c.line(pt(10.0, 6.7, k), pt(10.0, 6.74, k), dot_st)
             c.line(pt(10.0, 9.3, k), pt(10.0, 13.7, k), hst)
         }

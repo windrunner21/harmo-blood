@@ -1,4 +1,5 @@
-// Exhaustive unit and headless layout-lint tests for the Harmo Blood component kit.
+// Exhaustive unit, WCAG AA contrast, animation, narrow-viewport, and strict layout-lint tests
+// for the Harmo Blood component kit.
 namespace harmo
 
 @derive(Eq)
@@ -11,6 +12,7 @@ priv enum KitMsg {
     Pick(u64)
     SetAccent(Accent)
     SetMode(Mode)
+    SetToastHover(bool)
     Dismiss(u64)
 }
 
@@ -18,25 +20,31 @@ priv struct KitState {
     pub mode: Mode = .Blood
     pub accent: Accent = .Red
     pub tab: u64 = 0u64
+    pub seg: u64 = 0u64
     pub radio: u64 = 1u64
     pub check: CheckState = .Indeterminate
     pub collapsed: bool = false
     pub query: str = "billing"
     pub drawer_open: bool = false
     pub dialog_open: bool = false
+    pub toast_hovered: bool = false
     pub toasts: Vec<ToastEntry> = []
+    pub clicks: u64 = 0u64
 }
 
 priv const KIT_TABS: [str; 2] = ["General", "Security"]
 priv const KIT_TAB_W: [f32; 2] = [80.0, 80.0]
+priv const KIT_SEGS: [str; 3] = ["Day", "Week", "Month"]
 priv const KIT_RADIOS: [str; 3] = ["Round robin", "Least busy", "Manual"]
 priv const KIT_COLS: [ui.GridTrack; 3] = [.Fr { n: 2.0 }, .Fr { n: 1.0 }, .Fixed { pt: 90.0 }]
-priv const KIT_HEADERS: [str; 3] = ["ITEM", "STATUS", "PRIORITY"]
+priv const KIT_HEADERS: [str; 3] = ["Item", "Status", "Priority"]
+priv const EMPTY_LABELS: [str; 0] = []
+priv const EMPTY_WIDTHS: [f32; 0] = []
 
 priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
     let t = Tokens.resolve(s.mode, s.accent)
-    v.key(.Char { ch: 'd' }, ui.Mods {}, .ToggleDrawer)
-    v.key(.Char { ch: 'm' }, ui.Mods {}, .ToggleDialog)
+    v.key(.Char { ch: 'd' }, ui.Mods { cmd: true }, .ToggleDrawer)
+    v.key(.Char { ch: 'm' }, ui.Mods { cmd: true }, .ToggleDialog)
     v.stack("root", ui.Box.fill(), |mut v| {
         v.row(
             "shell",
@@ -49,7 +57,7 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
                     t,
                     .Click,
                 ) { mut v =>
-                    sidebar_section_label(mut v, "sec", "WORKSPACE", s.collapsed, t)
+                    sidebar_section_label(mut v, "sec", "Workspace", s.collapsed, t)
                     sidebar_item(
                         mut v,
                         "n1",
@@ -64,7 +72,7 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
                         .Click,
                     )
                 }
-                v.col(
+                v.scroll(
                     "main",
                     ui.Box {
                         w: .Fill
@@ -78,7 +86,7 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
                             v.space()
                             mode_picker(mut v, "mp", s.mode, t) { m => .SetMode(m) }
                         })
-                        tabs_sliding(mut v, "tabs", KIT_TABS, KIT_TAB_W, s.tab, t) { i => .Pick(i) }
+                        tabs(mut v, "tabs", KIT_TABS, KIT_TAB_W, s.tab, t) { i => .Pick(i) }
                         stat_group(mut v, "sg", t) { mut v =>
                             stat_tile(
                                 mut v,
@@ -93,6 +101,7 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
                                 t,
                             )
                         }
+                        banner(mut v, "ban0", BannerSpec { kind: .Info, message: "Tokens synced." }, t)
                         banner_with_action(
                             mut v,
                             "ban",
@@ -108,7 +117,7 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
                                     SectionSpec { title: "Controls", description: "Interactive form primitives." },
                                     t,
                                     |mut v| {
-                                        kbd(mut v, "k1", "⌘K", t)
+                                        kbd(mut v, "k1", "^K", t)
                                         badge(mut v, "b1", "v0.1", .Accent, t)
                                     },
                                     |mut v| {
@@ -116,7 +125,7 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
                                             search_input(
                                                 mut v,
                                                 "search",
-                                                SearchSpec { placeholder: "Filter...", value: s.query.clone(), shortcut: "/" },
+                                                SearchSpec { placeholder: "Filter...", value: s.query.clone() },
                                                 t,
                                                 .Click,
                                                 |move txt| .Input(move txt),
@@ -153,7 +162,9 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
                                                 t,
                                                 .Click,
                                             )
-                                            meter(mut v, "m", 0.68, t)
+                                            segmented(mut v, "seg", KIT_SEGS, s.seg, .Small, t) { i => .Pick(i) }
+                                            meter(mut v, "m-seg", MeterSpec { segments: 4u64, filled: 3u64, kind: .Success }, t)
+                                            meter_bar(mut v, "m-bar", 0.68, t)
                                         }
                                     },
                                 )
@@ -168,14 +179,14 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
                                             mut v,
                                             "dis",
                                             "Disabled",
-                                            ButtonSpec { variant: .Secondary, size: .Small, disabled: true },
+                                            ButtonSpec { variant: .Secondary, size: .XSmall, disabled: true },
                                             t,
                                             .Noop,
                                         )
                                     })
                                     table_header(mut v, "th", KIT_HEADERS, KIT_COLS, t)
                                     divider(mut v, "td", t)
-                                    table_row(mut v, "tr1", KIT_COLS, false, t) { mut v =>
+                                    table_row(mut v, "tr1", KIT_COLS, TableRowSpec {}, t) { mut v =>
                                         v.text_box(
                                             "n",
                                             "Billing export",
@@ -189,11 +200,18 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
                                 }
                                 empty_state(
                                     mut v,
+                                    "es0",
+                                    EmptyStateSpec { title: "Nothing archived" },
+                                    t,
+                                )
+                                empty_state_with_action(
+                                    mut v,
                                     "es",
                                     EmptyStateSpec {
                                         title: "No archived items"
                                         description: "Archived threads appear here once resolved."
                                         action_label: "Reset"
+                                        framed: true
                                     },
                                     t,
                                     .Click,
@@ -204,17 +222,65 @@ priv fn draw_kit(s: KitState, mut v: ui.View<KitMsg>) {
                 )
             },
         )
-        dialog(mut v, "dlg", s.dialog_open, "Confirm", t, .ToggleDialog) { mut v =>
+        dialog(mut v, "dlg", DialogSpec { open: s.dialog_open, title: "Confirm" }, t, .ToggleDialog) { mut v =>
             v.text("body", "Proceed with update?", v.style(ui.Style { color: .Some(t.text_secondary) }))
+            button(mut v, "ok", "Confirm", ButtonSpec { variant: .Primary }, t, .Click)
         }
-        drawer(mut v, "drw", s.drawer_open, "Details", 340.0, t, .ToggleDrawer) { mut v =>
-            v.text("body", "Drawer content.", v.style(ui.Style { color: .Some(t.text_secondary) }))
-        }
-        toaster_stack(mut v, "tst", s.toasts.view_of(), t, .Noop) { id => .Dismiss(id) }
+        drawer_with_footer(
+            mut v,
+            "drw",
+            DrawerSpec { open: s.drawer_open, title: "Details", width: 340.0 },
+            t,
+            .ToggleDrawer,
+            |mut v| {
+                v.text("body", "Drawer content.", v.style(ui.Style { color: .Some(t.text_secondary) }))
+            },
+            |mut v| {
+                button(mut v, "save", "Save", ButtonSpec { variant: .Primary }, t, .Click)
+            },
+        )
+        toaster(
+            mut v,
+            "tst",
+            s.toasts.view_of(),
+            s.toast_hovered,
+            t,
+            .Noop,
+            |h| .SetToastHover(h),
+            |id| .Dismiss(id),
+        )
     })
 }
 
-test "tokens resolve cleanly across all 3 modes and all 8 accents" {
+priv fn on_kit(mut s: KitState, move msg: KitMsg, move cmds: ui.Cmds<KitMsg>) -> ui.Cmds<KitMsg> {
+    match move msg {
+        .Noop => {}
+        .Click => s.clicks += 1u64
+        .ToggleDrawer => s.drawer_open = !s.drawer_open
+        .ToggleDialog => s.dialog_open = !s.dialog_open
+        .Input(q) => s.query = move q
+        .Pick(i) => {
+            s.tab = i
+            s.seg = i
+        }
+        .SetAccent(a) => s.accent = a
+        .SetMode(m) => s.mode = m
+        .SetToastHover(h) => s.toast_hovered = h
+        .Dismiss(_) => {}
+    }
+    move cmds
+}
+
+priv fn find_node_rect(scene: ui.Scene<KitMsg>, id: ui.Id) -> Option<ui.Rect> {
+    let d = scene.slab.v.decl
+    let s = scene.slab.shown
+    for i in 0..d.len() {
+        if d.id[i] == id { return .Some(s.presented[i]) }
+    }
+    .None
+}
+
+test "tokens resolve cleanly across all 3 modes and 8 accents, and Blood official palette meets WCAG AA" {
     let b = Tokens.blood()
     assert b.mode is .Blood
     assert b.accent is .Red
@@ -223,11 +289,39 @@ test "tokens resolve cleanly across all 3 modes and all 8 accents" {
     assert Mode.Dark.next() is .Blood
     assert Mode.Blood.next() is .Light
 
+    // Official Blood ui.tokens WCAG AA contrast verification (>= 4.5:1 text, >= 3.0:1 UI)
+    assert ui.tokens.meets_aa(0xdee2e7u32, 0x0f1216u32)
+    assert ui.tokens.meets_aa(0x9a9fa6u32, 0x0f1216u32)
+    assert ui.tokens.meets_aa(0x7d838bu32, 0x0f1216u32)
+    assert ui.tokens.meets_aa(0x7d838bu32, 0x15191eu32)
+    assert ui.tokens.meets_aa(0xe8605bu32, 0x0f1216u32)
+    assert ui.tokens.meets_aa(0xe8605bu32, 0x2c1719u32)
+    assert ui.tokens.meets_aa(0xffffffu32, 0xc52b30u32)
+    assert ui.tokens.meets_aa(0xffffffu32, 0xd4353au32)
+    assert ui.tokens.meets_aa(0xffffffu32, 0xb02328u32)
+    assert ui.tokens.meets_aa(0xfb9890u32, 0x0f1216u32)
+    assert ui.tokens.meets_aa(0xffffffu32, 0x9e2a3bu32)
+    assert ui.tokens.meets_aa(0xffffffu32, 0xb53245u32)
+    assert ui.tokens.meets_aa(0x7ccd8eu32, 0x0f1216u32)
+    assert ui.tokens.meets_aa(0xe0ae57u32, 0x0f1216u32)
+    assert ui.tokens.meets_aa(0x93baedu32, 0x0f1216u32)
+    assert ui.tokens.meets_aa_large(0x6c737du32, 0x0f1216u32)
+    assert ui.tokens.meets_aa_large(0x6c737du32, 0x15191eu32)
+
+    // Light & Dark feedback badge text meets WCAG AA
+    assert ui.tokens.meets_aa(0x206b38u32, 0xffffffu32)
+    assert ui.tokens.meets_aa(0x865900u32, 0xffffffu32)
+    assert ui.tokens.meets_aa(0x5cc97fu32, 0x14151bu32)
+    assert ui.tokens.meets_aa(0xe3b04bu32, 0x14151bu32)
+
     for m in ALL_MODES {
         for a in ALL_ACCENTS {
             let t = Tokens.resolve(m, a)
             assert t.mode == m
             assert t.accent == a
+            let (av_bg, av_fg) = accent_avatar_colors(m, a)
+            assert av_bg == t.primary_tint
+            assert av_fg == t.primary
             if m is .Light {
                 assert !t.mode.is_dark()
                 assert t.shadow_alpha_sm < 0.2
@@ -239,7 +333,7 @@ test "tokens resolve cleanly across all 3 modes and all 8 accents" {
     }
 }
 
-test "full Harmo component kit renders with zero layout lint findings across Light, Dark, and Blood modes" {
+test "full Harmo component kit passes strict layout lint across Light, Dark, and Blood modes" {
     for m in ALL_MODES {
         let win_theme: ui.tokens.Theme = if m.is_dark() { .Dark } else { .Light }
         let sh = ui.Window.headless(win_theme)
@@ -250,13 +344,13 @@ test "full Harmo component kit renders with zero layout lint findings across Lig
                 ToastEntry { id: 1u64, kind: .Success, title: "Saved", description: "Tokens synced." },
                 ToastEntry { id: 2u64, kind: .Info, title: "Exported", description: "CSV ready." },
                 ToastEntry { id: 3u64, kind: .Warning, title: "Latency", description: "Carrier elevated." },
-                ToastEntry { id: 4u64, kind: .Error, title: "Webhook", description: "HTTP 502 retry." },
+                ToastEntry { id: 4u64, kind: .Error, title: "Webhook delivery failed", description: "Billing endpoint returned HTTP 502 after 3 retries." },
             ]
         }
-        let scene = ui.Scene.open<KitMsg>(256u64, 1280.0, 820.0)
+        let scene = ui.Scene.open<KitMsg>(256u64, 1280.0, 920.0)
         let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
         assert sh.core.fb.strokes.len() > 12u64
-        let findings = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig {})
+        let findings = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
         let report = "mode=${m.label()} findings=${findings.len()}"
         for i in 0..findings.len() {
             report = "${report} | ${findings[i].rule}: ${findings[i].detail}"
@@ -265,55 +359,38 @@ test "full Harmo component kit renders with zero layout lint findings across Lig
     }
 }
 
-priv fn on_kit(mut s: KitState, move msg: KitMsg, move cmds: ui.Cmds<KitMsg>) -> ui.Cmds<KitMsg> {
-    match move msg {
-        .Noop | .Click => {}
-        .ToggleDrawer => s.drawer_open = !s.drawer_open
-        .ToggleDialog => s.dialog_open = !s.dialog_open
-        .Input(q) => s.query = move q
-        .Pick(i) => s.tab = i
-        .SetAccent(a) => s.accent = a
-        .SetMode(m) => s.mode = m
-        .Dismiss(_) => {}
-    }
-    move cmds
-}
-
-priv fn find_panel_x(scene: ui.Scene<KitMsg>, id: ui.Id) -> Option<f32> {
-    let d = scene.slab.v.decl
-    let s = scene.slab.shown
-    for i in 0..d.len() {
-        if d.id[i] == id { return .Some(s.presented[i].x) }
-    }
-    .None
-}
-
-test "drawer slides smoothly in from right and back out on close, dialog animates enter and exit" {
+test "drawer slides from right and disables subtree while exiting; dialog animates enter and exit" {
     let sh = ui.Window.headless(.Dark)
     let state = KitState {}
     let scene = ui.Scene.open<KitMsg>(256u64, 1280.0, 820.0)
     let panel_id = ui.Id.root().child("root").child("drw").child("anchor").child("viewport").child("panel")
+    let dlg_id = ui.Id.root().child("root").child("dlg").child("center").child("panel")
+    let dlg_ok_id = dlg_id.child("ok")
 
     // Frame 0: closed, panel not mounted
     let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
-    assert find_panel_x(scene, panel_id) is .None
+    assert find_node_rect(scene, panel_id) is .None
 
-    // Open drawer via real shortcut: slides from right edge (1280) leftward toward 940 over 300ms
-    scene.input_with(mut state, .Key { key: .Char { ch: 'd' } }, draw_kit, on_kit)
+    // Open drawer via Cmd/Ctrl+D: slides from right edge (1280) leftward toward 940 over 300ms
+    scene.input_with(mut state, .Key { key: .Char { ch: 'd' }, mods: ui.Mods { cmd: true } }, draw_kit, on_kit)
     let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
     assert state.drawer_open
     scene.input_with(mut state, .Tick { now_ns: 90_000_000u64 }, draw_kit, on_kit)
     let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
-    let .Some(x_mid_in) = find_panel_x(scene, panel_id) else { assert false; return }
-    assert x_mid_in > 950.0 && x_mid_in < 1275.0
+    let .Some(r_mid_in) = find_node_rect(scene, panel_id) else { assert false; return }
+    assert r_mid_in.x > 950.0 && r_mid_in.x < 1275.0
 
-    // Settle open (~700ms): flush at 940.0 with zero layout lint findings
+    // Settle open (~700ms): flush at 940.0 with zero strict layout lint findings
     scene.input_with(mut state, .Tick { now_ns: 700_000_000u64 }, draw_kit, on_kit)
     let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
-    let .Some(x_open) = find_panel_x(scene, panel_id) else { assert false; return }
-    assert x_open >= 939.5 && x_open <= 941.0
-    let findings_open = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig {})
-    assert findings_open.len() == 0u64
+    let .Some(r_open) = find_node_rect(scene, panel_id) else { assert false; return }
+    assert r_open.x >= 939.5 && r_open.x <= 941.0
+    let findings_open = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+    let rep_open = "open=${findings_open.len()}"
+    for i in 0..findings_open.len() {
+        rep_open = "${rep_open} | ${findings_open[i].rule}: ${findings_open[i].detail} (${findings_open[i].node})"
+    }
+    assert rep_open == "open=0"
 
     // Close drawer via Escape: stays mounted mid-exit while sliding back off-screen right over 150ms
     scene.input_with(mut state, .Key { key: .Escape }, draw_kit, on_kit)
@@ -321,22 +398,21 @@ test "drawer slides smoothly in from right and back out on close, dialog animate
     assert !state.drawer_open
     scene.input_with(mut state, .Tick { now_ns: 745_000_000u64 }, draw_kit, on_kit)
     let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
-    let .Some(x_mid_out) = find_panel_x(scene, panel_id) else { assert false; return }
-    assert x_mid_out > x_open + 10.0 && x_mid_out < 1279.0
+    let .Some(r_mid_out) = find_node_rect(scene, panel_id) else { assert false; return }
+    assert r_mid_out.x > r_open.x + 10.0 && r_mid_out.x < 1279.0
 
     // Settle closed (~1200ms): cleanly unmounts
     scene.input_with(mut state, .Tick { now_ns: 1_200_000_000u64 }, draw_kit, on_kit)
     let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
-    assert find_panel_x(scene, panel_id) is .None
+    assert find_node_rect(scene, panel_id) is .None
 
-    // Dialog open -> settle -> close via Escape -> stay mounted mid-exit -> unmount
-    let dlg_id = ui.Id.root().child("root").child("dlg").child("center").child("mid").child("panel")
-    scene.input_with(mut state, .Key { key: .Char { ch: 'm' } }, draw_kit, on_kit)
+    // Dialog open -> settle -> close via Escape -> mid-exit clicks on Confirm button are blocked by ui.DISABLED
+    scene.input_with(mut state, .Key { key: .Char { ch: 'm' }, mods: ui.Mods { cmd: true } }, draw_kit, on_kit)
     let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
     scene.input_with(mut state, .Tick { now_ns: 1_800_000_000u64 }, draw_kit, on_kit)
     let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
-    assert find_panel_x(scene, dlg_id) is .Some(_)
-    let findings_dlg = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig {})
+    assert find_node_rect(scene, dlg_id) is .Some(_)
+    let findings_dlg = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
     assert findings_dlg.len() == 0u64
 
     scene.input_with(mut state, .Key { key: .Escape }, draw_kit, on_kit)
@@ -344,8 +420,106 @@ test "drawer slides smoothly in from right and back out on close, dialog animate
     assert !state.dialog_open
     scene.input_with(mut state, .Tick { now_ns: 1_840_000_000u64 }, draw_kit, on_kit)
     let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
-    assert find_panel_x(scene, dlg_id) is .Some(_)
+    let .Some(ok_r) = find_node_rect(scene, dlg_ok_id) else { assert false; return }
+    let clicks_before = state.clicks
+    scene.input_with(mut state, .Down { x: ok_r.x + ok_r.w * 0.5, y: ok_r.y + ok_r.h * 0.5 }, draw_kit, on_kit)
+    scene.input_with(mut state, .Up { x: ok_r.x + ok_r.w * 0.5, y: ok_r.y + ok_r.h * 0.5 }, draw_kit, on_kit)
+    assert state.clicks == clicks_before
+
     scene.input_with(mut state, .Tick { now_ns: 2_300_000_000u64 }, draw_kit, on_kit)
     let _ = scene.step_with(state, mut sh, ui.OutlineText { advance: 7.5 }, draw_kit)
-    assert find_panel_x(scene, dlg_id) is .None
+    assert find_node_rect(scene, dlg_id) is .None
+}
+
+priv fn draw_narrow_edges(s: KitState, mut v: ui.View<KitMsg>) {
+    let t = Tokens.resolve(s.mode, s.accent)
+    v.stack("root", ui.Box.fill(), |mut v| {
+        v.col(
+            "body",
+            ui.Box {
+                w: .Fill
+                h: .Fill
+                gap: SPACE_SM
+                style: v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(SPACE_SM) })
+            },
+            |mut v| {
+                // Edge-case guards: empty labels, out-of-bounds active indices, zero/oversized segments
+                tabs(mut v, "empty-tabs", EMPTY_LABELS, EMPTY_WIDTHS, 4u64, t) { i => .Pick(i) }
+                tabs(mut v, "oob-tabs", KIT_TABS, KIT_TAB_W, 99u64, t) { i => .Pick(i) }
+                segmented(mut v, "empty-seg", EMPTY_LABELS, 3u64, .Default, t) { i => .Pick(i) }
+                segmented(mut v, "oob-seg", KIT_SEGS, 99u64, .Small, t) { i => .Pick(i) }
+                segmented_sliding(mut v, "empty-sl", EMPTY_LABELS, 50.0, 2u64, t) { i => .Pick(i) }
+                segmented_sliding(mut v, "oob-sl", KIT_SEGS, 54.0, 99u64, t) { i => .Pick(i) }
+                meter(mut v, "m-zero", MeterSpec { segments: 0u64, filled: 5u64, kind: .Error }, t)
+                meter(mut v, "m-big", MeterSpec { segments: 40u64, filled: 99u64, kind: .Warning }, t)
+                meter_bar(mut v, "mb-oob", 1.5, t)
+                empty_state_with_action(
+                    mut v,
+                    "es",
+                    EmptyStateSpec {
+                        title: "No results"
+                        description: "Try broadening your query or clearing active filters."
+                        action_label: "Reset filters"
+                    },
+                    t,
+                    .Click,
+                )
+            },
+        )
+        dialog(mut v, "dlg", DialogSpec { open: s.dialog_open, title: "Confirm action", max_width: 440.0 }, t, .ToggleDialog) { mut v =>
+            v.text_box("msg", "Responsive dialog fits cleanly inside a narrow 380 pt viewport.", .Fill, .Hug, v.style(ui.Style { color: .Some(t.text_secondary) }))
+        }
+        drawer(mut v, "drw", DrawerSpec { open: s.drawer_open, title: "Inspect", width: 480.0 }, t, .ToggleDrawer) { mut v =>
+            v.text_box("msg", "Responsive drawer clamps to viewport width.", .Fill, .Hug, v.style(ui.Style { color: .Some(t.text_secondary) }))
+        }
+        toaster(
+            mut v,
+            "tst",
+            s.toasts.view_of(),
+            s.toast_hovered,
+            t,
+            .Noop,
+            |h| .SetToastHover(h),
+            |id| .Dismiss(id),
+        )
+    })
+}
+
+test "narrow 380x640 viewport dialog, drawer, toaster, empty state, and empty/oob guards pass strict lint" {
+    let sh = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<KitMsg>(256u64, 380.0, 640.0)
+
+    // 1. Empty state + multi-line Error toast + empty/OOB component guards on 380x640
+    let s1 = KitState {
+        toasts: [
+            ToastEntry { id: 1u64, kind: .Success, title: "Saved", description: "Done." },
+            ToastEntry { id: 2u64, kind: .Error, title: "Webhook delivery failed", description: "Billing endpoint returned HTTP 502 after 3 retries." },
+        ]
+    }
+    let _ = scene.step_with(s1, mut sh, ui.OutlineText { advance: 7.5 }, draw_narrow_edges)
+    let f1 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+    assert f1.len() == 0u64
+
+    // Hover deck via Move -> triggers SetToastHover(true), then Leave -> SetToastHover(false)
+    scene.input_with(mut s1, .Move { x: 190.0, y: 585.0 }, draw_narrow_edges, on_kit)
+    assert s1.toast_hovered
+    let _ = scene.step_with(s1, mut sh, ui.OutlineText { advance: 7.5 }, draw_narrow_edges)
+    scene.input_with(mut s1, .Move { x: 20.0, y: 20.0 }, draw_narrow_edges, on_kit)
+    assert !s1.toast_hovered
+
+    // 2. Open dialog (max_width 440) on 380pt window -> zero overflow
+    let s2 = KitState { dialog_open: true }
+    let _ = scene.step_with(s2, mut sh, ui.OutlineText { advance: 7.5 }, draw_narrow_edges)
+    scene.input_with(mut s2, .Tick { now_ns: 600_000_000u64 }, draw_narrow_edges, on_kit)
+    let _ = scene.step_with(s2, mut sh, ui.OutlineText { advance: 7.5 }, draw_narrow_edges)
+    let f2 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+    assert f2.len() == 0u64
+
+    // 3. Open drawer (preferred width 480) on 380pt window -> clamps cleanly, zero overflow
+    let s3 = KitState { drawer_open: true }
+    let _ = scene.step_with(s3, mut sh, ui.OutlineText { advance: 7.5 }, draw_narrow_edges)
+    scene.input_with(mut s3, .Tick { now_ns: 1_200_000_000u64 }, draw_narrow_edges, on_kit)
+    let _ = scene.step_with(s3, mut sh, ui.OutlineText { advance: 7.5 }, draw_narrow_edges)
+    let f3 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+    assert f3.len() == 0u64
 }
