@@ -399,7 +399,7 @@ priv fn status_glyph<Msg>(mut v: ui.View<Msg>, key: str, st: IssueStatus, t: har
         let ring = ui.canvas.StrokeStyle { width: 1.4, ink, caps: ui.CAP_ROUND }
         let fill = ui.canvas.StrokeStyle { width: 2.8, ink, caps: ui.CAP_ROUND }
         let ctr = ui.canvas.Pt.new(8.0, 8.0)
-        c.arc(ctr, 5.8, 0.0, ui.motion.TAU, ring)
+        c.arc(ctr, 5.8, 0.0, motion.TAU, ring)
         match st {
             .Todo => {}
             .InProgress => {
