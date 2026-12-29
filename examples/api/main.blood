@@ -4,11 +4,11 @@ namespace harmo.api
 /// Opens the native Vulkan/Metal/D3D12 desktop window hosting Harmo Relay.
 pub fn main() -> u8 {
     provide { ui.WindowHost } {
-        harmo.run_with(
+        harmo.app.run_with(
             "Relay — Native API Client",
             1240.0,
             800.0,
-            harmo.RunOptions {
+            harmo.app.RunOptions {
                 mode: .Dark
                 min_w: 960.0
                 min_h: 580.0

@@ -12,6 +12,9 @@ pub enum Icon {
     Minus
     Plus
     Search
+    ChevronDown
+    ChevronUp
+    ChevronRight
     ChevronsLeft
     ChevronsRight
     Grid
@@ -113,6 +116,18 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
         .Search => {
             c.arc(pt(8.8, 8.8, k), 5.3 * k, 0.0, motion.TAU, st)
             c.line(pt(12.8, 12.8, k), pt(16.8, 16.8, k), st)
+        }
+        .ChevronDown => {
+            c.line(pt(5.5, 7.75, k), pt(10.0, 12.25, k), st)
+            c.line(pt(10.0, 12.25, k), pt(14.5, 7.75, k), st)
+        }
+        .ChevronUp => {
+            c.line(pt(5.5, 12.25, k), pt(10.0, 7.75, k), st)
+            c.line(pt(10.0, 7.75, k), pt(14.5, 12.25, k), st)
+        }
+        .ChevronRight => {
+            c.line(pt(7.75, 5.5, k), pt(12.25, 10.0, k), st)
+            c.line(pt(12.25, 10.0, k), pt(7.75, 14.5, k), st)
         }
         .ChevronsLeft => {
             c.line(pt(9.6, 5.4, k), pt(5.0, 10.0, k), st)

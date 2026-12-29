@@ -1,0 +1,286 @@
+// Minimal native desktop starter app for Harmo Blood.
+// Demonstrates pure `harmo` components, live Light/Dark/Blood + custom brand hex theming,
+// sidebar navigation, forms, dialog, and Sonner-style stacked toasts in ~150 lines.
+namespace harmo.starter
+
+@derive(Copy, Eq)
+pub enum Page { Overview, Settings }
+
+@derive(Eq)
+pub enum Msg {
+    Noop
+    SetPage(Page)
+    ToggleSidebar
+    CycleMode
+    SetMode(harmo.Mode)
+    SetAccent(harmo.Accent)
+    SetName(str)
+    SetBrandHex(str)
+    ToggleAutoSync
+    Save
+    OpenResetDialog
+    CloseResetDialog
+    ConfirmReset
+    SetToastHovered(bool)
+    DismissToast(u64)
+}
+
+pub struct Model {
+    pub page: Page = .Overview
+    pub sidebar_collapsed: bool = false
+    pub mode: harmo.Mode = .Blood
+    pub accent: harmo.Accent = .Red
+    pub workspace_name: str = "Acme Desktop"
+    pub brand_hex: str = ""
+    pub auto_sync: bool = true
+    pub reset_open: bool = false
+    pub toast_hovered: bool = false
+    pub toast_seq: u64 = 0u64
+    pub toasts: Vec<harmo.ToastEntry> = []
+}
+
+priv fn resolve_tokens(s: Model) -> harmo.Tokens {
+    if s.brand_hex != "" {
+        if harmo.Tokens.from_brand_hex(s.mode, s.brand_hex) is .Some(custom) {
+            return custom
+        }
+    }
+    harmo.Tokens.resolve(s.mode, s.accent)
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let t = resolve_tokens(s)
+    v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .CycleMode)
+    v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .ToggleSidebar)
+
+    v.stack("root", ui.Box.fill(), |mut v| {
+        v.row(
+            "shell",
+            ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: v.style(ui.Style { bg: .Some(t.bg) }) },
+            |mut v| {
+                harmo.sidebar(
+                    mut v,
+                    "sb",
+                    harmo.SidebarSpec {
+                        brand: "Starter"
+                        brand_mark: "S"
+                        collapsed: s.sidebar_collapsed
+                        expanded_width: 210.0
+                    },
+                    t,
+                    .ToggleSidebar,
+                ) { mut v =>
+                    harmo.sidebar_section_label(mut v, "sec", "App", s.sidebar_collapsed, t)
+                    harmo.sidebar_item(
+                        mut v,
+                        "nav-overview",
+                        harmo.SidebarItemSpec {
+                            label: "Overview"
+                            icon: .Grid
+                            active: s.page is .Overview
+                            collapsed: s.sidebar_collapsed
+                        },
+                        t,
+                        .SetPage(.Overview),
+                    )
+                    harmo.sidebar_item(
+                        mut v,
+                        "nav-settings",
+                        harmo.SidebarItemSpec {
+                            label: "Settings"
+                            icon: .Settings
+                            active: s.page is .Settings
+                            collapsed: s.sidebar_collapsed
+                        },
+                        t,
+                        .SetPage(.Settings),
+                    )
+                }
+
+                v.scroll(
+                    "main",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fill
+                        gap: harmo.SPACE_MD
+                        style: v.style(ui.Style { pad: ui.Insets.all(harmo.SPACE_MD) })
+                    },
+                    |mut v| {
+                        match s.page {
+                            .Overview => {
+                                harmo.section(
+                                    mut v,
+                                    "hero",
+                                    harmo.SectionSpec {
+                                        title: s.workspace_name.clone()
+                                        description: "Pure Harmo UI on Blood's native GPU engine. Press Ctrl/Cmd+T to switch modes."
+                                    },
+                                    t,
+                                    |mut v| {
+                                        harmo.mode_picker(mut v, "mp", s.mode, t) { m => .SetMode(m) }
+                                    },
+                                    |mut v| {
+                                        harmo.card(mut v, "form", .Raised, t) { mut v =>
+                                            harmo.text_input(
+                                                mut v,
+                                                "ws-name",
+                                                harmo.InputSpec {
+                                                    label: "Workspace name"
+                                                    placeholder: "Enter workspace name"
+                                                    value: s.workspace_name.clone()
+                                                },
+                                                t,
+                                                |move txt| .SetName(move txt),
+                                            )
+                                            harmo.setting_switch(
+                                                mut v,
+                                                "sync",
+                                                harmo.SettingSpec {
+                                                    title: "Background sync"
+                                                    description: "Keep local state synced automatically."
+                                                    checked: s.auto_sync
+                                                },
+                                                t,
+                                                .ToggleAutoSync,
+                                            )
+                                            v.row("btns", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS }, |mut v| {
+                                                harmo.button(mut v, "save", "Save changes", harmo.ButtonSpec { variant: .Primary }, t, .Save)
+                                                harmo.button(
+                                                    mut v,
+                                                    "reset",
+                                                    "Reset",
+                                                    harmo.ButtonSpec { variant: .Secondary, destructive: true },
+                                                    t,
+                                                    .OpenResetDialog,
+                                                )
+                                            })
+                                        }
+                                    },
+                                )
+                            }
+                            .Settings => {
+                                harmo.section(
+                                    mut v,
+                                    "appearance",
+                                    harmo.SectionSpec {
+                                        title: "Appearance"
+                                        description: "Choose a built-in WCAG AA accent or enter any custom brand hex."
+                                    },
+                                    t,
+                                    |mut v| {
+                                        harmo.badge(mut v, "mode-b", s.mode.label(), .Accent, t)
+                                    },
+                                    |mut v| {
+                                        harmo.card(mut v, "theme-card", .Tinted, t) { mut v =>
+                                            harmo.accent_swatches(mut v, "sw", s.accent, t) { a => .SetAccent(a) }
+                                            let hex_err: str = if s.brand_hex != "" && harmo.parse_hex_rgb(s.brand_hex) is .None {
+                                                "Enter a 3- or 6-digit hex color such as #0f75b6."
+                                            } else {
+                                                ""
+                                            }
+                                            harmo.text_input(
+                                                mut v,
+                                                "brand",
+                                                harmo.InputSpec {
+                                                    label: "Custom brand hex"
+                                                    optional_label: "Optional"
+                                                    placeholder: "#0f75b6"
+                                                    value: s.brand_hex.clone()
+                                                    description: "Overrides accent live via Tokens.from_brand_hex."
+                                                    error: hex_err
+                                                },
+                                                t,
+                                                |move txt| .SetBrandHex(move txt),
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    },
+                )
+            },
+        )
+
+        harmo.dialog(
+            mut v,
+            "reset-dlg",
+            harmo.DialogSpec { open: s.reset_open, title: "Reset workspace?" },
+            t,
+            .CloseResetDialog,
+        ) { mut v =>
+            v.text_box(
+                "msg",
+                "Restores the default workspace name, mode, and custom brand hex.",
+                .Fill,
+                .Hug,
+                v.style(ui.Style { font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
+            )
+            v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, justify: .End }, |mut v| {
+                harmo.button(mut v, "cancel", "Cancel", harmo.ButtonSpec { variant: .Secondary }, t, .CloseResetDialog)
+                harmo.button(mut v, "ok", "Reset", harmo.ButtonSpec { variant: .Primary, destructive: true }, t, .ConfirmReset)
+            })
+        }
+
+        harmo.toaster(
+            mut v,
+            "toasts",
+            s.toasts.view_of(),
+            s.toast_hovered,
+            t,
+            .Noop,
+            |h| .SetToastHovered(h),
+            |id| .DismissToast(id),
+        )
+    })
+}
+
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Noop => {}
+        .SetPage(p) => s.page = p
+        .ToggleSidebar => s.sidebar_collapsed = !s.sidebar_collapsed
+        .CycleMode => s.mode = s.mode.next()
+        .SetMode(m) => s.mode = m
+        .SetAccent(a) => {
+            s.accent = a
+            s.brand_hex = ""
+        }
+        .SetName(txt) => s.workspace_name = move txt
+        .SetBrandHex(txt) => s.brand_hex = move txt
+        .ToggleAutoSync => s.auto_sync = !s.auto_sync
+        .Save => {
+            s.toast_seq += 1u64
+            let id = s.toast_seq
+            s.toasts.push(harmo.ToastEntry {
+                id
+                kind: .Success
+                title: "Changes saved"
+                description: "Workspace settings are up to date."
+            })
+            cmds.after(std.time.millis(4200), .DismissToast(id))
+        }
+        .OpenResetDialog => s.reset_open = true
+        .CloseResetDialog => s.reset_open = false
+        .ConfirmReset => {
+            s.workspace_name = "Acme Desktop"
+            s.brand_hex = ""
+            s.auto_sync = true
+            s.reset_open = false
+        }
+        .SetToastHovered(h) => s.toast_hovered = h
+        .DismissToast(id) => {
+            if s.toast_hovered {
+                cmds.after(std.time.millis(1500), .DismissToast(id))
+            } else {
+                for i in 0..s.toasts.len() {
+                    if s.toasts[i].id == id {
+                        let _ = s.toasts.try_remove(i)
+                        break
+                    }
+                }
+            }
+        }
+    }
+    move cmds
+}

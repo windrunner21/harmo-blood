@@ -1,0 +1,17 @@
+// Native GPU entry point for the minimal Harmo Blood starter app.
+namespace harmo.starter
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        harmo.app.run_with(
+            "Harmo Starter",
+            860.0,
+            580.0,
+            harmo.app.RunOptions { mode: .Blood, min_w: 620.0, min_h: 420.0 },
+            Model {},
+            |s| s.mode,
+            draw,
+            on,
+        )
+    }
+}

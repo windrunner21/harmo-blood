@@ -1,11 +1,11 @@
 // Native desktop runner for Harmo Blood apps with automatic Wayland/macOS/Windows
 // pointer cursor synchronization, live Light/Dark window-chrome and focus-ring theme sync,
 // minimum window size enforcement, and X11 cursor-FFI backoff.
-namespace harmo
+namespace harmo.app
 
-/// Configuration options for `harmo.run_with`.
+/// Configuration options for `harmo.app.run_with`.
 pub struct RunOptions {
-    pub mode: Mode = .Blood
+    pub mode: harmo.Mode = .Blood
     pub min_w: f32 = 480.0
     pub min_h: f32 = 360.0
     pub capacity: u64 = 256u64
@@ -56,7 +56,7 @@ pub fn run_with<S, Msg: std.Clone + std.Storable>(
     h: f32,
     options: RunOptions,
     move state: S,
-    theme_of: |S| -> Mode,
+    theme_of: |S| -> harmo.Mode,
     draw: |S, mut ui.View<Msg>| -> () from { draw },
     on: |mut S, move Msg, move ui.Cmds<Msg>| -> ui.Cmds<Msg> from { on },
 ) -> u8 needs { ui.WindowHost } {
@@ -108,7 +108,7 @@ pub fn run_with<S, Msg: std.Clone + std.Storable>(
 /// Opens a native GPU desktop window (`w x h` logical points) with default `RunOptions` (Blood
 /// Edition initial chrome, 480x360 minimum size, 256-node scene capacity) and runs the Harmo
 /// event loop. For apps that switch between Light and Dark/Blood modes at runtime, prefer
-/// `harmo.run_with` so native window chrome and keyboard focus rings follow your active `Mode`.
+/// `harmo.app.run_with` so native window chrome and keyboard focus rings follow your active `Mode`.
 @inline
 pub fn run<S, Msg: std.Clone + std.Storable>(
     title: str,

@@ -4,11 +4,11 @@ namespace harmo.mail
 /// Opens the native Vulkan/Metal/D3D12 desktop window hosting Harmo Mail.
 pub fn main() -> u8 {
     provide { ui.WindowHost } {
-        harmo.run_with(
+        harmo.app.run_with(
             "Mail — Native Desktop Client",
             1240.0,
             800.0,
-            harmo.RunOptions {
+            harmo.app.RunOptions {
                 mode: .Light
                 min_w: 900.0
                 min_h: 580.0

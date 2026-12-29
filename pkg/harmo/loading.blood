@@ -1,0 +1,196 @@
+// Harmo loading and disclosure components: GPU-driven Spinner, Skeleton placeholders,
+// and Accordion disclosure panels — matching @harmo-ui/css (`spinner.scss`, `skeleton.scss`,
+// `accordion.scss`) 1-to-1 with zero per-frame draw rebuilds for continuous animations.
+namespace harmo
+
+/// Size tier for `harmo.spinner` (`spinner.scss`: 16 pt Small, 24 pt Default, 40 pt Large).
+@derive(Copy, Eq, Show)
+pub enum SpinnerSize { Small, Default, Large }
+
+/// Harmo Spinner (`spinner.scss`): 16 / 24 / 40 pt analytic SDF ring rotating at 1 turn/sec
+/// via `ui.canvas.Drift.Spin` directly in Blood's GPU paint phase (zero CPU `draw` rebuilds).
+pub fn spinner<Msg>(mut v: ui.View<Msg>, key: str, size: SpinnerSize, t: Tokens) {
+    let (sz, stroke_w): (f32, f32) = match size {
+        .Small => (16.0, 2.0)
+        .Default => (24.0, 2.0)
+        .Large => (40.0, 3.0)
+    }
+    let track_ink = t.border
+    let active_ink = t.primary
+    v.canvas_static(key, ui.Size { w: sz, h: sz }) { mut c =>
+        let ctr = ui.canvas.Pt.new(sz * 0.5, sz * 0.5)
+        let rad = (sz - stroke_w) * 0.5
+        let track_st = ui.canvas.StrokeStyle {
+            width: stroke_w
+            ink: track_ink
+            caps: ui.CAP_ROUND
+        }
+        let spin_st = ui.canvas.StrokeStyle {
+            width: stroke_w
+            ink: active_ink
+            caps: ui.CAP_ROUND
+            drift: ui.canvas.Drift.Spin { rad_per_s: motion.TAU }
+        }
+        c.arc(ctr, rad, 0.0, motion.TAU, track_st)
+        c.arc(ctr, rad, 0.0, motion.TAU * 0.28, spin_st)
+    }
+    v.decorative()
+}
+
+priv fn skeleton_fill(t: Tokens) -> ui.Color {
+    t.text.with_alpha(if t.mode.is_dark() { 0.10 } else { 0.08 })
+}
+
+/// Decorative Harmo Skeleton block (`skeleton.scss`): tinted placeholder surface with calm
+/// rounded corners, zero layout shift, and decorative accessibility exclusion.
+pub fn skeleton<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    w: ui.Sizing,
+    h: ui.Sizing,
+    radius: f32,
+    t: Tokens,
+) {
+    let r = ui.nonneg_f32(radius)
+    v.col(
+        key,
+        ui.Box {
+            w
+            h
+            style: v.style(ui.Style { bg: .Some(skeleton_fill(t)), radius: r })
+        },
+        |mut v| {
+            v.decorative()
+        },
+    )
+}
+
+/// Circular Harmo Skeleton placeholder (`skeleton.scss` `data-shape="circle"`, defaults to `AVATAR_SIZE`).
+pub fn skeleton_circle<Msg>(mut v: ui.View<Msg>, key: str, size: f32, t: Tokens) {
+    let sz: f32 = if size > 0.0 { size } else { AVATAR_SIZE }
+    v.col(
+        key,
+        ui.Box {
+            w: .Fixed { pt: sz }
+            h: .Fixed { pt: sz }
+            style: v.style(ui.Style { bg: .Some(skeleton_fill(t)), corners: .Circle })
+        },
+        |mut v| {
+            v.decorative()
+        },
+    )
+}
+
+/// Multi-line Harmo Skeleton paragraph (`skeleton.scss` `data-lines`): `count` stacked 14 pt
+/// bars with `SPACE_2XS` gap and a shorter trailing line (70% feel) when `count > 1`.
+pub fn skeleton_lines<Msg>(mut v: ui.View<Msg>, key: str, count: u64, t: Tokens) {
+    if count == 0u64 { return }
+    let bar_st = v.style(ui.Style {
+        bg: .Some(skeleton_fill(t))
+        radius: RADIUS_SM
+    })
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_2XS }, |mut v| {
+        v.decorative()
+        for i in 0..count {
+            let is_last = count > 1u64 && i + 1u64 == count
+            if is_last {
+                v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 14.0 }, gap: 0.0 }, |mut v| {
+                    v.col("bar", ui.Box { w: .Fill, h: .Fill, style: bar_st }, |mut _v| {})
+                    v.spacer("tail", .Fixed { pt: 64.0 }, .Fixed { pt: 0.0 })
+                })
+            } else {
+                v.col_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 14.0 }, style: bar_st }, |mut _v| {})
+            }
+        }
+    })
+}
+
+/// Vertical density for `harmo.accordion_item` (`accordion.scss`: Default 16 pt / Small 14 pt).
+@derive(Copy, Eq, Show)
+pub enum AccordionSize { Default, Small }
+
+/// Configuration for `harmo.accordion_item`.
+pub struct AccordionSpec {
+    pub title: str
+    pub expanded: bool = false
+    pub size: AccordionSize = .Default
+    /// When true, renders a 1 pt hairline divider above the item (for stacked accordion lists).
+    pub top_divider: bool = false
+}
+
+/// Harmo Accordion disclosure item (`accordion.scss`): calm full-width header button with
+/// trailing expand chevron (`ChevronUp` / `ChevronDown`), `ui.EXPANDED` accessibility flag,
+/// and padded collapsible body when `spec.expanded` is true.
+pub fn accordion_item<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: AccordionSpec,
+    t: Tokens,
+    move on_toggle: Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let (title_pt, pad_y, gap_x, body_pad_b): (f32, f32, f32, f32) = match spec.size {
+        .Default => (FONT_BASE, SPACE_SM, SPACE_SM, SPACE_SM)
+        .Small => (FONT_SM, 8.0, SPACE_XS, 8.0)
+    }
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 }, |mut v| {
+        if spec.top_divider {
+            divider(mut v, "rule", t)
+        }
+        let head_id = v.scope_id().child("head")
+        v.row(
+            "head",
+            ui.Box {
+                w: .Fill
+                h: .Hug
+                gap: gap_x
+                align: .Center
+                style: v.style(ui.Style {
+                    bg: .Some(ui.Color.clear())
+                    hover_bg: .Some(t.bg_hover)
+                    pressed_bg: .Some(t.bg_active)
+                    radius: RADIUS_SM
+                    pad: ui.Insets.xy(4.0, pad_y)
+                    focus_for: head_id
+                })
+            },
+            |mut v| {
+                v.on_click(move on_toggle)
+                v.describe(if spec.expanded { ui.EXPANDED } else { 0u8 }, spec.title)
+                v.text_box(
+                    "label",
+                    spec.title,
+                    .Fill,
+                    .Hug,
+                    v.style(ui.Style {
+                        font: ui.Font.sized(title_pt, ui.FACE_MEDIUM)
+                        color: .Some(t.text)
+                    }),
+                )
+                icon(
+                    mut v,
+                    "chev",
+                    if spec.expanded { .ChevronUp } else { .ChevronDown },
+                    18.0,
+                    t.text_secondary,
+                )
+            },
+        )
+        if spec.expanded {
+            v.col(
+                "body",
+                ui.Box {
+                    w: .Fill
+                    h: .Hug
+                    gap: SPACE_XS
+                    style: v.style(ui.Style {
+                        pad: ui.Insets { left: 4.0, top: 2.0, right: 4.0, bottom: body_pad_b }
+                    })
+                },
+                |mut v| {
+                    body(mut v)
+                },
+            )
+        }
+    })
+}

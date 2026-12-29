@@ -9,33 +9,158 @@ on:
 permissions:
   contents: read
 
+env:
+  BLOOD_VERSION: "0.0.26"
+
 jobs:
-  check:
-    name: Check, lint, test & build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  check-and-build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x86_64
+            label: Linux x86_64 (Vulkan)
+            archive: tar.gz
+            ext: ""
+          - os: macos-15
+            target: macos-arm64
+            label: macOS arm64 (Metal)
+            archive: tar.gz
+            ext: ""
+          - os: windows-latest
+            target: windows-x86_64
+            label: Windows x86_64 (D3D12)
+            archive: zip
+            ext: ".exe"
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Clang 19 and Linux UI headers
+      - name: Install Linux Clang 19, UI headers, and wgpu-native v29
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-19 libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
+          sudo apt-get install -y clang-19 patchelf unzip libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
           sudo ln -sf /usr/bin/clang-19 /usr/local/bin/clang
           echo "CC=clang-19" >> "$GITHUB_ENV"
+          curl -fsSL https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip -o /tmp/wgpu.zip
+          mkdir -p /tmp/wgpu
+          unzip -q /tmp/wgpu.zip -d /tmp/wgpu
+          sudo mkdir -p /usr/local/include/webgpu /usr/local/lib
+          sudo cp /tmp/wgpu/include/webgpu/*.h /usr/local/include/webgpu/
+          sudo cp /tmp/wgpu/lib/libwgpu_native.so /usr/local/lib/
+          sudo ldconfig
 
-      - name: Install Blood 0.0.26
+      - name: Verify macOS Clang (Xcode CLT)
+        if: runner.os == 'macOS'
+        run: clang --version
+
+      - name: Configure Windows Clang
+        if: runner.os == 'Windows'
+        shell: bash
         run: |
-          curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz -o /tmp/blood.tar.gz
+          if [ -d "/c/Program Files/LLVM/bin" ]; then
+            echo "/c/Program Files/LLVM/bin" >> "$GITHUB_PATH"
+            export PATH="/c/Program Files/LLVM/bin:$PATH"
+          fi
+          clang --version
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }} (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          url="https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/blood-${BLOOD_VERSION}-${{ matrix.target }}.tar.gz"
+          curl -fsSL "$url" -o /tmp/blood.tar.gz
           mkdir -p "$HOME/.local/blood"
           tar -xzf /tmp/blood.tar.gz -C "$HOME/.local/blood"
           echo "$HOME/.local/blood" >> "$GITHUB_PATH"
           "$HOME/.local/blood/blood" --version
 
-      - name: Verify package lock, check, lint & test
+      - name: Install Blood ${{ env.BLOOD_VERSION }} (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $url = "https://github.com/anomalyco/blood/releases/download/v$env:BLOOD_VERSION/blood-$env:BLOOD_VERSION-${{ matrix.target }}.zip"
+          Invoke-WebRequest -Uri $url -OutFile "$env:TEMP\blood.zip"
+          New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.local\blood" | Out-Null
+          Expand-Archive -Path "$env:TEMP\blood.zip" -DestinationPath "$env:USERPROFILE\.local\blood" -Force
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.local\blood"
+          & "$env:USERPROFILE\.local\blood\blood.exe" --version
+
+      - name: Fetch locked dependencies, check, lint & test
+        shell: bash
         run: |
           blood pkg fetch
           ./scripts/check.sh
 
-      - name: Build all native desktop demos
+      - name: External consumer install smoke test
+        if: runner.os != 'Windows'
+        shell: bash
+        run: ./scripts/smoke-consumer.sh
+
+      - name: Build all native desktop apps
+        shell: bash
         run: ./scripts/build-native.sh all
+
+      - name: Package release archive
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          stage="release-stage/harmo-blood-${tag}-${{ matrix.target }}"
+          mkdir -p "$stage" release-artifacts
+          for app in starter linear mail api; do
+            cp "dist/harmo-${app}${{ matrix.ext }}" "$stage/"
+            if [ "${{ runner.os }}" = "Linux" ]; then
+              patchelf --set-rpath '$ORIGIN' "$stage/harmo-${app}"
+            fi
+          done
+          if [ "${{ runner.os }}" = "Linux" ] && [ -f /usr/local/lib/libwgpu_native.so ]; then
+            cp /usr/local/lib/libwgpu_native.so "$stage/"
+          fi
+          cp README.md LICENSE "$stage/"
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            (cd release-stage && 7z a -tzip "../release-artifacts/harmo-blood-${tag}-${{ matrix.target }}.zip" "harmo-blood-${tag}-${{ matrix.target }}" >/dev/null)
+          else
+            tar -czf "release-artifacts/harmo-blood-${tag}-${{ matrix.target }}.tar.gz" -C release-stage "harmo-blood-${tag}-${{ matrix.target }}"
+          fi
+          ls -lh release-artifacts/
+
+      - name: Upload release archive artifact
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: harmo-blood-${{ matrix.target }}
+          path: release-artifacts/*
+
+  publish-release-assets:
+    name: Attach prebuilt binaries to GitHub Release
+    needs: check-and-build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS and upload to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd artifacts
+          sha256sum harmo-blood-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" harmo-blood-* SHA256SUMS.txt --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" harmo-blood-* SHA256SUMS.txt \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "harmo-blood ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi

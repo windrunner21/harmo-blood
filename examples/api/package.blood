@@ -1,7 +1,7 @@
 /// Native GPU Relay API & Devtools client demo (Bruno/Postman-style) built with `harmo`.
 Package {
     name: "harmo.api"
-    version: "0.1.1"
+    version: "0.2.0"
     entry: "harmo.api.main"
     caps: []
     deps: [
@@ -12,6 +12,7 @@ Package {
             allow_callbacks: ["blood_ui_live_relayout_cb"]
         }
         Dep { name: "harmo" }
+        Dep { name: "harmo.app" }
     ]
     test_deps: [
         Dep { name: "ui.tokens", source: .Blood }

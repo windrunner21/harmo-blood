@@ -1,0 +1,24 @@
+/// Native desktop `WindowHost` event-loop runner (`harmo.app`) for Harmo Blood apps.
+/// Kept separate from pure `harmo` views (matching Blood's `ui` / `ui.app` split) so pure,
+/// headless, Wasm, iOS, and custom-window consumers can depend on `harmo` with zero FFI wrapper grants.
+Package {
+    name: "harmo.app"
+    version: "0.2.0"
+    caps: []
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "harmo" }
+    ]
+    batches: [
+        Batch {
+            name: "harmo.app"
+            include: ["pkg/harmo.app/*.blood"]
+        }
+    ]
+}

@@ -1,9 +1,11 @@
-/// Harmo UI for Blood: native GPU desktop component library (`pkg/harmo`) and
-/// three standalone desktop app demos (`examples/linear`, `examples/mail`, `examples/api`).
+/// Harmo UI for Blood: pure component library (`pkg/harmo`), native desktop runner
+/// (`pkg/harmo.app`), and standalone desktop apps (`examples/*`).
 Workspace {
     toolchain: "0.0.26"
     members: [
         "pkg/harmo",
+        "pkg/harmo.app",
+        "examples/starter",
         "examples/linear",
         "examples/mail",
         "examples/api",

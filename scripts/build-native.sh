@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds one or all native GPU desktop demos into `dist/`:
-#   ./scripts/build-native.sh          # builds all 3 demos (linear, mail, api)
+#   ./scripts/build-native.sh          # builds all 4 demos (starter, linear, mail, api)
+#   ./scripts/build-native.sh starter  # builds dist/harmo-starter
 #   ./scripts/build-native.sh linear   # builds dist/harmo-linear
 #   ./scripts/build-native.sh mail     # builds dist/harmo-mail
 #   ./scripts/build-native.sh api      # builds dist/harmo-api
@@ -41,27 +42,33 @@ run_blood() {
   fi
 }
 
+ext=""
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ext=".exe" ;;
+esac
+
 mkdir -p "$root/dist"
 
 build_one() {
   local name="$1"
   local entry="harmo.${name}.main"
-  local out="$root/dist/harmo-${name}"
+  local out="$root/dist/harmo-${name}${ext}"
   run_blood build --release "$entry" -o "$out"
   echo "Built native GPU binary: $out"
 }
 
 case "$target" in
   all)
+    build_one starter
     build_one linear
     build_one mail
     build_one api
     ;;
-  linear|mail|api)
+  starter|linear|mail|api)
     build_one "$target"
     ;;
   *)
-    echo "Usage: $0 [all|linear|mail|api]" >&2
+    echo "Usage: $0 [all|starter|linear|mail|api]" >&2
     exit 1
     ;;
 esac

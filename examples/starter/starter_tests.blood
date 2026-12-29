@@ -1,0 +1,31 @@
+// Strict layout-lint and interaction tests for the minimal Harmo Blood starter app.
+namespace harmo.starter
+
+test "starter app passes strict layout lint across pages, modes, custom brand hex, and dialog" {
+    let sh = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(256u64, 860.0, 580.0)
+    for m in harmo.ALL_MODES {
+        let s = Model { mode: m, page: .Overview }
+        let _ = scene.step_with(s, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+        let f = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+        assert f.len() == 0u64
+
+        let s_set = Model { mode: m, page: .Settings, brand_hex: "#0f75b6" }
+        let _ = scene.step_with(s_set, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+        let f2 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+        assert f2.len() == 0u64
+    }
+
+    let s = Model {}
+    let cmds = ui.Cmds.new<Msg>()
+    cmds = on(mut s, .Save, move cmds)
+    assert s.toasts.len() == 1u64
+    cmds = on(mut s, .OpenResetDialog, move cmds)
+    assert s.reset_open
+    let _ = move cmds
+    let _ = scene.step_with(s, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    scene.input_with(mut s, .Tick { now_ns: 600_000_000u64 }, draw, on)
+    let _ = scene.step_with(s, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+    let f_dlg = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+    assert f_dlg.len() == 0u64
+}

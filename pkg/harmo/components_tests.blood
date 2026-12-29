@@ -593,3 +593,300 @@ test "first toast smoothly slides up and fades in over 400ms instead of popping 
     let f_end = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
     assert f_end.len() == 0u64
 }
+
+test "Tokens.from_brand and Tokens.from_brand_hex match Harmo CLI OKLCH output 1-to-1" {
+    assert parse_hex_rgb("#0f75b6") is .Some(0x0f75b6u32)
+    assert parse_hex_rgb("  0F75B6 ") is .Some(0x0f75b6u32)
+    assert parse_hex_rgb("#07b") is .Some(0x0077bbu32)
+    assert parse_hex_rgb("invalid") is .None
+    assert parse_hex_rgb("#12345") is .None
+
+    // #0f75b6 (blue): light & dark match npx harmo-ui theme #0f75b6
+    let b_light = Tokens.from_brand(.Light, 0x0f75b6u32)
+    let b_dark = Tokens.from_brand(.Dark, 0x0f75b6u32)
+    assert b_light.primary == rgb(0x0f75b6u32)
+    assert b_light.primary_hover == rgb(0x0d3555u32)
+    assert b_light.primary_active == rgb(0x08263eu32)
+    assert b_light.primary_tint == rgb(0xcff0f2u32)
+    assert b_light.primary_fill_hover == rgb(0x0a5d92u32)
+    assert b_light.primary_fill_active == rgb(0x064c79u32)
+    assert b_dark.primary == rgb(0x30aed9u32)
+    assert b_dark.primary_hover == rgb(0x7bd1e2u32)
+    assert b_dark.primary_tint == rgb(0x1a2c3bu32)
+    assert b_dark.primary_fill == rgb(0x1f6bb0u32)
+    assert b_dark.primary_fill_hover == rgb(0x2478c4u32)
+    assert b_dark.primary_fill_active == rgb(0x1b62a0u32)
+
+    // #f5c400 (too light for white text -> darkened along amber curve)
+    let .Some(a_light) = Tokens.from_brand_hex(.Light, "#f5c400") else { assert false; return }
+    let .Some(a_dark) = Tokens.from_brand_hex(.Dark, "#f5c400") else { assert false; return }
+    assert a_light.primary == rgb(0xb65d00u32)
+    assert a_light.primary_hover == rgb(0x4f290cu32)
+    assert a_light.primary_tint == rgb(0xf4ebb3u32)
+    assert a_dark.primary == rgb(0xd9942cu32)
+    assert a_dark.primary_fill == rgb(0x9b581du32)
+
+    // #777777 (low-chroma neutral -> mono branch)
+    let m_light = Tokens.from_brand(.Light, 0x777777u32)
+    let m_dark = Tokens.from_brand(.Dark, 0x777777u32)
+    assert m_light.primary == rgb(0x6f6e6eu32)
+    assert m_light.primary_tint == rgb(0xf3f4f6u32)
+    assert m_dark.primary == rgb(0xf1f2f6u32)
+    assert m_dark.on_primary == rgb(0x14151bu32)
+
+    // #10b981 (interpolated between teal and green) & #e11d48 (crimson)
+    let g_light = Tokens.from_brand(.Light, 0x10b981u32)
+    let g_dark = Tokens.from_brand(.Dark, 0x10b981u32)
+    assert g_light.primary == rgb(0x088565u32)
+    assert g_dark.primary == rgb(0x30b782u32)
+    assert g_dark.primary_fill == rgb(0x21765bu32)
+
+    let r_blood = Tokens.from_brand(.Blood, 0xe11d48u32)
+    assert r_blood.bg == rgb(0x0f1216u32)
+    assert r_blood.primary == rgb(0xf27f8bu32)
+    assert r_blood.primary_fill == rgb(0xc72933u32)
+}
+
+@derive(Eq)
+priv enum WaveMsg {
+    Noop
+    ToggleSelect
+    PickOption(u64)
+    ToggleMenu
+    PickMenu(u64)
+    TogglePopover
+    ToggleAccordion
+    TogglePalette
+    SetQuery(str)
+    MovePalette(i32)
+    RunCommand(u64)
+}
+
+priv struct WaveState {
+    pub mode: Mode = .Blood
+    pub select_open: bool = true
+    pub selected_opt: Option<u64> = .Some(1u64)
+    pub menu_open: bool = false
+    pub popover_open: bool = false
+    pub accordion_open: bool = true
+    pub tooltip_visible: bool = true
+    pub palette_open: bool = false
+    pub query: str = ""
+    pub palette_idx: u64 = 0u64
+    pub last_cmd: u64 = 0u64
+}
+
+priv const WAVE_OPTS: [str; 3] = ["Production", "Staging", "Localhost"]
+
+priv fn wave_menu_items() -> [MenuItem; 5] {
+    [
+        .GroupLabel { label: "WORKSPACE" },
+        .Action { label: "New issue", shortcut: "Ctrl+N", icon: .Some(.Plus) },
+        .Action { label: "Export CSV", icon: .Some(.Archive), disabled: true },
+        .Separator,
+        .Action { label: "Delete workspace", shortcut: "Del", icon: .Some(.Trash), destructive: true },
+    ]
+}
+
+priv fn wave_commands() -> [CommandItem; 4] {
+    [
+        CommandItem { id: 1u64, group: "NAVIGATION", label: "Go to Inbox", description: "Review unread notifications", shortcut: "G I", icon: .Some(.Inbox) },
+        CommandItem { id: 2u64, group: "NAVIGATION", label: "Go to Settings", description: "Theme, mode, and custom brand hex", shortcut: "Ctrl+,", icon: .Some(.Settings) },
+        CommandItem { id: 3u64, group: "ACTIONS", label: "Create issue", description: "Open the new issue drawer", shortcut: "Ctrl+N", icon: .Some(.Plus) },
+        CommandItem { id: 4u64, group: "ACTIONS", label: "Cycle appearance", description: "Switch Light, Dark, and Blood mode", shortcut: "Ctrl+T", icon: .Some(.Layers) },
+    ]
+}
+
+priv fn draw_wave(s: WaveState, mut v: ui.View<WaveMsg>) {
+    let t = Tokens.resolve(s.mode, if s.mode is .Blood { .Red } else { .Purple })
+    let menu_items = wave_menu_items()
+    let cmds = wave_commands()
+
+    v.stack("root", ui.Box.fill(), |mut v| {
+        v.scroll(
+            "page",
+            ui.Box {
+                w: .Fill
+                h: .Fill
+                gap: SPACE_SM
+                style: v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(SPACE_MD) })
+            },
+            |mut v| {
+                v.row("loaders", ui.Box { w: .Fill, h: .Hug, gap: SPACE_SM, align: .Center }, |mut v| {
+                    spinner(mut v, "sp-sm", .Small, t)
+                    spinner(mut v, "sp-md", .Default, t)
+                    spinner(mut v, "sp-lg", .Large, t)
+                    skeleton_circle(mut v, "sk-av", 32.0, t)
+                    skeleton(mut v, "sk-box", .Fixed { pt: 120.0 }, .Fixed { pt: 24.0 }, RADIUS, t)
+                    v.space()
+                    tooltip(mut v, "tip-def", TooltipSpec { text: "Keyboard shortcut Ctrl+K", visible: s.tooltip_visible }, t)
+                    tooltip(mut v, "tip-hint", TooltipSpec { text: "Hover help card with border.", visible: s.tooltip_visible, variant: .Hint }, t)
+                })
+                skeleton_lines(mut v, "sk-lines", 3u64, t)
+                command_trigger(mut v, "cmd-trig", "Search commands...", "Ctrl+K", false, t, .TogglePalette)
+                select(
+                    mut v,
+                    "env-sel",
+                    SelectSpec { placeholder: "Choose environment" },
+                    WAVE_OPTS,
+                    s.selected_opt,
+                    s.select_open,
+                    t,
+                    .ToggleSelect,
+                ) { i => .PickOption(i) }
+                accordion_item(
+                    mut v,
+                    "acc1",
+                    AccordionSpec { title: "Native GPU Architecture", expanded: s.accordion_open },
+                    t,
+                    .ToggleAccordion,
+                ) { mut v =>
+                    v.text_box(
+                        "txt",
+                        "Rendered directly on Vulkan, Metal, and D3D12 with zero WebView overhead.",
+                        .Fill,
+                        .Hug,
+                        v.style(ui.Style { font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
+                    )
+                }
+                accordion_item(
+                    mut v,
+                    "acc2",
+                    AccordionSpec { title: "Compact settings panel", expanded: false, size: .Small, top_divider: true },
+                    t,
+                    .ToggleAccordion,
+                ) { mut _v => {} }
+            },
+        )
+        popover(
+            mut v,
+            "pop",
+            PopoverSpec { open: s.popover_open, width: 260.0, side: .Bottom, align: .End },
+            t,
+            .TogglePopover,
+        ) { mut v =>
+            v.text_box("p", "Anchored Harmo popover body.", .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR), color: .Some(t.text_secondary) }))
+        }
+        dropdown_menu(
+            mut v,
+            "menu",
+            DropdownMenuSpec { open: s.menu_open, width: 240.0, side: .Bottom, align: .Start },
+            menu_items,
+            t,
+            .ToggleMenu,
+        ) { i => .PickMenu(i) }
+        command_palette(
+            mut v,
+            "palette",
+            CommandPaletteSpec { open: s.palette_open, query: s.query.clone() },
+            cmds,
+            s.palette_idx,
+            t,
+            .TogglePalette,
+            |move q| .SetQuery(move q),
+            |delta| .MovePalette(delta),
+            |id| .RunCommand(id),
+        )
+    })
+}
+
+priv fn on_wave(mut s: WaveState, move msg: WaveMsg, move cmds: ui.Cmds<WaveMsg>) -> ui.Cmds<WaveMsg> {
+    match move msg {
+        .Noop => {}
+        .ToggleSelect => s.select_open = !s.select_open
+        .PickOption(i) => {
+            s.selected_opt = .Some(i)
+            s.select_open = false
+        }
+        .ToggleMenu => s.menu_open = !s.menu_open
+        .PickMenu(_) => s.menu_open = false
+        .TogglePopover => s.popover_open = !s.popover_open
+        .ToggleAccordion => s.accordion_open = !s.accordion_open
+        .TogglePalette => s.palette_open = !s.palette_open
+        .SetQuery(q) => {
+            s.query = move q
+            s.palette_idx = 0u64
+        }
+        .MovePalette(d) => {
+            if d < 0 && s.palette_idx > 0u64 {
+                s.palette_idx -= 1u64
+            } else if d > 0 {
+                s.palette_idx += 1u64
+            }
+        }
+        .RunCommand(id) => {
+            s.last_cmd = id
+            s.palette_open = false
+        }
+    }
+    move cmds
+}
+
+test "next-wave components (spinner, skeleton, accordion, select, tooltip, popover, dropdown_menu, command_palette) pass strict layout lint and keyboard interactions" {
+    assert contains_ascii_ci("Go to Settings", "set")
+    assert !contains_ascii_ci("Go to Inbox", "delete")
+    let cmds = wave_commands()
+    assert count_matching_commands(cmds, "") == 4u64
+    assert count_matching_commands(cmds, "navigation") == 2u64
+    assert count_matching_commands(cmds, "blood") == 1u64
+    assert count_matching_commands(cmds, "nonexistent") == 0u64
+
+    for m in ALL_MODES {
+        let win_theme: ui.tokens.Theme = if m.is_dark() { .Dark } else { .Light }
+        let sh = ui.Window.headless(win_theme)
+        let scene = ui.Scene.open<WaveMsg>(256u64, 960.0, 680.0)
+
+        // Base controls: spinner, skeleton, tooltip, select (open), accordion
+        let s1 = WaveState { mode: m, select_open: true }
+        let _ = scene.step_with(s1, mut sh, ui.OutlineText { advance: 7.5 }, draw_wave)
+        let f1 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+        let rep1 = "f1=${f1.len()}"
+        for i in 0..f1.len() { rep1 = "${rep1} | ${f1[i].node}: ${f1[i].rule}: ${f1[i].detail}" }
+        assert rep1 == "f1=0"
+
+        // Dropdown menu open + settled -> Escape dismisses
+        let s2 = WaveState { mode: m, select_open: false, menu_open: true }
+        scene.invalidate()
+        let _ = scene.step_with(s2, mut sh, ui.OutlineText { advance: 7.5 }, draw_wave)
+        scene.input_with(mut s2, .Tick { now_ns: 600_000_000u64 }, draw_wave, on_wave)
+        let _ = scene.step_with(s2, mut sh, ui.OutlineText { advance: 7.5 }, draw_wave)
+        let f2 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+        let rep2 = "f2=${f2.len()}"
+        for i in 0..f2.len() { rep2 = "${rep2} | ${f2[i].node}: ${f2[i].rule}: ${f2[i].detail}" }
+        assert rep2 == "f2=0"
+        scene.input_with(mut s2, .Key { key: .Escape }, draw_wave, on_wave)
+        assert !s2.menu_open
+
+        // Popover open + settled
+        let s3 = WaveState { mode: m, select_open: false, popover_open: true }
+        scene.invalidate()
+        let _ = scene.step_with(s3, mut sh, ui.OutlineText { advance: 7.5 }, draw_wave)
+        scene.input_with(mut s3, .Tick { now_ns: 1_200_000_000u64 }, draw_wave, on_wave)
+        let _ = scene.step_with(s3, mut sh, ui.OutlineText { advance: 7.5 }, draw_wave)
+        let f3 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+        let rep3 = "f3=${f3.len()}"
+        for i in 0..f3.len() { rep3 = "${rep3} | ${f3[i].node}: ${f3[i].rule}: ${f3[i].detail}" }
+        assert rep3 == "f3=0"
+
+        // Command palette open -> Down -> Enter runs command #2, empty query renders clean empty state
+        let s4 = WaveState { mode: m, select_open: false, palette_open: true }
+        scene.invalidate()
+        let _ = scene.step_with(s4, mut sh, ui.OutlineText { advance: 7.5 }, draw_wave)
+        let f4 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+        let rep4 = "f4=${f4.len()}"
+        for i in 0..f4.len() { rep4 = "${rep4} | ${f4[i].node}: ${f4[i].rule}: ${f4[i].detail}" }
+        assert rep4 == "f4=0"
+        scene.input_with(mut s4, .Key { key: .Down }, draw_wave, on_wave)
+        let _ = scene.step_with(s4, mut sh, ui.OutlineText { advance: 7.5 }, draw_wave)
+        scene.input_with(mut s4, .Key { key: .Enter }, draw_wave, on_wave)
+        assert s4.last_cmd == 2u64 && !s4.palette_open
+
+        let s5 = WaveState { mode: m, select_open: false, palette_open: true, query: "zzzz-no-match" }
+        scene.invalidate()
+        let _ = scene.step_with(s5, mut sh, ui.OutlineText { advance: 7.5 }, draw_wave)
+        let f5 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+        let rep5 = "f5=${f5.len()}"
+        for i in 0..f5.len() { rep5 = "${rep5} | ${f5[i].node}: ${f5[i].rule}: ${f5[i].detail}" }
+        assert rep5 == "f5=0"
+    }
+}

@@ -1,0 +1,1037 @@
+// Harmo desktop popups and command overlays: Popover, Select, DropdownMenu, Tooltip,
+// and CommandPalette (Cmd+K) — matching @harmo-ui/css (`popup.scss`, `select.scss`,
+// `dropdown-menu.scss`, `tooltip.scss`, `command-menu.scss`) 1-to-1.
+namespace harmo
+
+/// Edge placement preference for `harmo.popover`, `harmo.dropdown_menu`, and `harmo.tooltip`.
+@derive(Copy, Eq, Show)
+pub enum PopoverSide { Top, Bottom, Left, Right }
+
+/// Cross-axis alignment for `harmo.popover` and `harmo.dropdown_menu`.
+@derive(Copy, Eq, Show)
+pub enum PopoverAlign { Start, Center, End }
+
+/// Configuration for `harmo.popover`.
+@derive(Copy, Eq, Show)
+pub struct PopoverSpec {
+    pub open: bool = false
+    /// Panel width in logical points (0.0 hugs content).
+    pub width: f32 = 280.0
+    /// Maximum scrollable height in logical points (0.0 leaves height unconstrained).
+    pub max_height: f32 = 400.0
+    pub pad: f32 = 12.0
+    pub side: PopoverSide = .Bottom
+    pub align: PopoverAlign = .Start
+    pub inset: f32 = 12.0
+    pub dismiss_on_outside: bool = true
+    pub dismiss_on_escape: bool = true
+}
+
+priv fn popover_spacers(side: PopoverSide, align: PopoverAlign) -> (bool, bool, bool, bool) {
+    let lead = align is .Center | .End
+    let trail = align is .Start | .Center
+    match side {
+        .Top => (false, true, lead, trail)
+        .Bottom => (true, false, lead, trail)
+        .Left => (lead, trail, false, true)
+        .Right => (lead, trail, true, false)
+    }
+}
+
+/// Harmo Popover surface (`popup.scss`): crisp `bg` + `1pt border` + `RADIUS` + `shadow_alpha_sm`,
+/// 200ms enter / 150ms exit via `MOTION_NORMAL`, Escape & outside-click dismissal, and disabled
+/// subtree during exit.
+pub fn popover<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: PopoverSpec,
+    t: Tokens,
+    move on_close: Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let p = ui.clamp01(v.spring(key, if spec.open { 1.0 } else { 0.0 }, MOTION_NORMAL))
+    if !spec.open && p <= 0.002 {
+        let _ = move on_close
+        return
+    }
+    let inset = ui.nonneg_f32(spec.inset)
+    let pad = ui.nonneg_f32(spec.pad)
+    let req_w = ui.nonneg_f32(spec.width)
+    let vp_max = ui.nonneg_f32(v.vp().w - inset * 2.0)
+    let panel_w: ui.Sizing = if req_w > 0.0 {
+        .Fixed { pt: if req_w < vp_max { req_w } else { vp_max } }
+    } else {
+        .Hug
+    }
+    let max_h = ui.nonneg_f32(spec.max_height)
+    let (pad_top, pad_bottom, pad_left, pad_right) = popover_spacers(spec.side, spec.align)
+    let slide: f32 = (1.0 - p) * 10.0
+
+    v.stack(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Fill
+            style: v.style(ui.Style {
+                overlay: true
+                blocks_input: spec.open && spec.dismiss_on_outside
+                bg: .Some(ui.Color.clear())
+            })
+        },
+        |mut v| {
+            if spec.open && spec.dismiss_on_escape {
+                v.key(.Escape, ui.Mods {}, on_close.clone())
+            }
+            if spec.dismiss_on_outside {
+                v.rect(
+                    "backdrop",
+                    ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) },
+                )
+                if spec.open { v.on_click(on_close.clone()) }
+                v.decorative()
+            }
+            v.col(
+                "frame",
+                ui.Box {
+                    w: .Fill
+                    h: .Fill
+                    style: v.style(ui.Style {
+                        pad: ui.Insets { left: inset, top: inset + slide, right: inset, bottom: inset }
+                    })
+                },
+                |mut v| {
+                    if pad_top { v.spacer("sp-t", .Fixed { pt: 0.0 }, .Fill) }
+                    v.row("row", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                        if pad_left { v.spacer("sp-l", .Fill, .Fixed { pt: 0.0 }) }
+                        let panel_st = v.style(ui.Style {
+                            overlay: true
+                            blocks_input: spec.open
+                            bg: .Some(t.bg)
+                            border_w: 1.0
+                            border: .Some(t.border)
+                            radius: RADIUS
+                            pad: ui.Insets.all(pad)
+                            shadow_blur: 8.0
+                            shadow_dy: 4.0
+                            shadow_alpha: t.shadow_alpha_sm * p
+                            opacity: p
+                        })
+                        if max_h > 0.0 {
+                            v.scroll(
+                                "panel",
+                                ui.Box { w: panel_w, h: .Hug, max_h, gap: 2.0, style: panel_st },
+                                |mut v| {
+                                    if !spec.open { v.describe(ui.DISABLED, "") }
+                                    body(mut v)
+                                },
+                            )
+                        } else {
+                            v.col(
+                                "panel",
+                                ui.Box { w: panel_w, h: .Hug, gap: 2.0, style: panel_st },
+                                |mut v| {
+                                    if !spec.open { v.describe(ui.DISABLED, "") }
+                                    body(mut v)
+                                },
+                            )
+                        }
+                        if pad_right { v.spacer("sp-r", .Fill, .Fixed { pt: 0.0 }) }
+                    })
+                    if pad_bottom { v.spacer("sp-b", .Fixed { pt: 0.0 }, .Fill) }
+                },
+            )
+        },
+    )
+    let _ = move on_close
+}
+
+/// Configuration for `harmo.select`.
+pub struct SelectSpec {
+    pub placeholder: str = "Select an option..."
+    pub disabled: bool = false
+    /// Maximum height of the open option list in logical points.
+    pub max_list_height: f32 = 240.0
+}
+
+/// Harmo Select (`select.scss` + `popup.scss`): 34 pt bordered trigger matching `text_input`
+/// with trailing chevron, expanding a crisp Harmo option listbox with selected `primary_tint`
+/// highlight and trailing check icon. Out-of-bounds `selected` falls back to `spec.placeholder`.
+pub fn select<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: SelectSpec,
+    options: [str],
+    selected: Option<u64>,
+    open: bool,
+    t: Tokens,
+    move on_toggle: Msg,
+    pick: |u64| -> Msg,
+) {
+    let has_sel = selected is .Some(ix) && ix < options.len()
+    let is_open = open && !spec.disabled && options.len() > 0u64
+
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 6.0 }, |mut v| {
+        let trig_id = v.scope_id().child("trigger")
+        let border_col = if is_open { t.primary } else { t.border }
+        v.row(
+            "trigger",
+            ui.Box {
+                w: .Fill
+                h: .Fixed { pt: CONTROL_HEIGHT }
+                gap: SPACE_XS
+                align: .Center
+                style: v.style(ui.Style {
+                    bg: .Some(if spec.disabled { t.bg_secondary } else { t.bg })
+                    border_w: 1.0
+                    border: .Some(border_col)
+                    hover_border: if spec.disabled { .None } else { .Some(t.primary) }
+                    pressed_border: if spec.disabled { .None } else { .Some(t.primary) }
+                    radius: RADIUS
+                    pad: ui.Insets { left: 10.0, top: 0.0, right: SPACE_SM, bottom: 0.0 }
+                    opacity: if spec.disabled { OPACITY_DISABLED } else { 1.0 }
+                    focus_for: if spec.disabled { ui.NO_KEY } else { trig_id }
+                })
+            },
+            |mut v| {
+                if spec.disabled {
+                    let _ = move on_toggle
+                    v.describe(ui.DISABLED, spec.placeholder)
+                } else {
+                    v.on_click(move on_toggle)
+                    v.describe(if is_open { ui.EXPANDED } else { 0u8 }, "")
+                }
+                let txt_st = v.style(ui.Style {
+                    font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+                    color: .Some(if has_sel { t.text } else { t.text_tertiary })
+                })
+                if selected is .Some(ix) && ix < options.len() {
+                    v.text_box("val", options[ix], .Fill, .Hug, txt_st)
+                } else {
+                    v.text_box("val", spec.placeholder, .Fill, .Hug, txt_st)
+                }
+                icon(
+                    mut v,
+                    "chev",
+                    if is_open { .ChevronUp } else { .ChevronDown },
+                    16.0,
+                    if spec.disabled { t.text_tertiary } else { t.text_secondary },
+                )
+            },
+        )
+        if is_open {
+            let max_h: f32 = if spec.max_list_height > 0.0 { spec.max_list_height } else { 240.0 }
+            v.scroll(
+                "list",
+                ui.Box {
+                    w: .Fill
+                    h: .Hug
+                    max_h
+                    gap: 2.0
+                    style: v.style(ui.Style {
+                        overlay: true
+                        blocks_input: false
+                        bg: .Some(t.bg)
+                        border_w: 1.0
+                        border: .Some(t.border)
+                        radius: RADIUS
+                        pad: ui.Insets.all(4.0)
+                        shadow_blur: 8.0
+                        shadow_dy: 4.0
+                        shadow_alpha: t.shadow_alpha_sm
+                    })
+                },
+                |mut v| {
+                    for i in 0..options.len() {
+                        let is_sel = selected is .Some(ix) && ix == i
+                        v.row_ix(
+                            i,
+                            ui.Box {
+                                w: .Fill
+                                h: .Fixed { pt: 34.0 }
+                                gap: SPACE_XS
+                                align: .Center
+                                style: v.style(ui.Style {
+                                    bg: .Some(if is_sel { t.primary_tint } else { ui.Color.clear() })
+                                    hover_bg: .Some(if is_sel { t.primary_tint } else { t.bg_hover })
+                                    pressed_bg: .Some(t.bg_active)
+                                    radius: RADIUS_SM
+                                    pad: ui.Insets.xy(SPACE_XS, 0.0)
+                                })
+                            },
+                            |mut v| {
+                                v.on_click(pick(i))
+                                v.describe(
+                                    if is_sel { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE },
+                                    options[i],
+                                )
+                                v.text_box(
+                                    "l",
+                                    options[i],
+                                    .Fill,
+                                    .Hug,
+                                    v.style(ui.Style {
+                                        font: ui.Font.sized(
+                                            FONT_SM,
+                                            if is_sel { ui.FACE_MEDIUM } else { ui.FACE_REGULAR },
+                                        )
+                                        color: .Some(if is_sel { t.primary } else { t.text })
+                                    }),
+                                )
+                                if is_sel {
+                                    icon(mut v, "ck", .Check, 16.0, t.primary)
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+        }
+    })
+}
+
+/// One entry inside `harmo.dropdown_menu` (`dropdown-menu.scss`).
+pub enum MenuItem {
+    Action {
+        label: str
+        shortcut: str = ""
+        icon: Option<Icon> = .None
+        disabled: bool = false
+        destructive: bool = false
+    }
+    GroupLabel { label: str }
+    Separator
+}
+
+/// Configuration for `harmo.dropdown_menu`.
+@derive(Copy, Eq, Show)
+pub struct DropdownMenuSpec {
+    pub open: bool = false
+    pub width: f32 = 220.0
+    pub max_height: f32 = 360.0
+    pub side: PopoverSide = .Bottom
+    pub align: PopoverAlign = .Start
+    pub inset: f32 = 12.0
+}
+
+priv fn draw_menu_items<Msg>(
+    mut v: ui.View<Msg>,
+    items: [MenuItem],
+    t: Tokens,
+    on_select: |u64| -> Msg,
+) {
+    for i in 0..items.len() {
+        match items[i] {
+            .Separator => {
+                v.col_ix(
+                    i,
+                    ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 4.0) }) },
+                    |mut v| {
+                        divider(mut v, "sep", t)
+                    },
+                )
+            }
+            .GroupLabel { label } => {
+                v.row_ix(
+                    i,
+                    ui.Box {
+                        w: .Fill
+                        h: .Hug
+                        style: v.style(ui.Style {
+                            pad: ui.Insets { left: SPACE_XS, top: SPACE_XS, right: SPACE_XS, bottom: SPACE_2XS }
+                        })
+                    },
+                    |mut v| {
+                        v.text(
+                            "g",
+                            label,
+                            v.style(ui.Style {
+                                font: ui.Font.sized(FONT_3XS, ui.FACE_BOLD)
+                                color: .Some(t.primary)
+                            }),
+                        )
+                    },
+                )
+            }
+            .Action { label, shortcut, icon: maybe_ic, disabled, destructive } => {
+                let fg = if disabled {
+                    t.text_tertiary
+                } else if destructive {
+                    t.danger
+                } else {
+                    t.text_secondary
+                }
+                let hov_bg = if destructive { t.danger_bg } else { t.bg_hover }
+                v.row_ix(
+                    i,
+                    ui.Box {
+                        w: .Fill
+                        h: .Fixed { pt: 34.0 }
+                        gap: SPACE_XS
+                        align: .Center
+                        style: v.style(ui.Style {
+                            bg: .Some(ui.Color.clear())
+                            hover_bg: if disabled { .None } else { .Some(hov_bg) }
+                            pressed_bg: if disabled { .None } else { .Some(t.bg_active) }
+                            radius: RADIUS_SM
+                            pad: ui.Insets.xy(SPACE_XS, 0.0)
+                            opacity: if disabled { OPACITY_DISABLED } else { 1.0 }
+                        })
+                    },
+                    |mut v| {
+                        if disabled {
+                            v.describe(ui.DISABLED, label)
+                        } else {
+                            v.on_click(on_select(i))
+                            v.describe(ui.SELECTABLE, label)
+                        }
+                        if maybe_ic is .Some(ic) {
+                            icon(mut v, "ic", ic, 18.0, fg)
+                        }
+                        v.text_box(
+                            "l",
+                            label,
+                            .Fill,
+                            .Hug,
+                            v.style(ui.Style {
+                                font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+                                color: .Some(fg)
+                            }),
+                        )
+                        if shortcut != "" {
+                            kbd(mut v, "k", shortcut, t)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/// Harmo Dropdown / Action Menu (`dropdown-menu.scss`): overlay menu with 4 pt padding,
+/// 34 pt action rows, optional leading 18 pt SDF icon, trailing `kbd` shortcut chip, accent
+/// `GroupLabel` headings, full-bleed 1 pt `Separator` rules, and destructive danger hover tint.
+pub fn dropdown_menu<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: DropdownMenuSpec,
+    items: [MenuItem],
+    t: Tokens,
+    move on_close: Msg,
+    on_select: |u64| -> Msg,
+) {
+    let p = ui.clamp01(v.spring(key, if spec.open { 1.0 } else { 0.0 }, MOTION_NORMAL))
+    if !spec.open && p <= 0.002 {
+        let _ = move on_close
+        return
+    }
+    let clamped_w: f32 = if spec.width < 128.0 {
+        128.0
+    } else if spec.width > 320.0 {
+        320.0
+    } else {
+        spec.width
+    }
+    let inset = ui.nonneg_f32(spec.inset)
+    let vp_max = ui.nonneg_f32(v.vp().w - inset * 2.0)
+    let panel_w: f32 = if clamped_w < vp_max { clamped_w } else { vp_max }
+    let max_h: f32 = if spec.max_height > 0.0 { spec.max_height } else { 360.0 }
+    let (pad_top, pad_bottom, pad_left, pad_right) = popover_spacers(spec.side, spec.align)
+    let slide: f32 = (1.0 - p) * 10.0
+
+    v.stack(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Fill
+            style: v.style(ui.Style {
+                overlay: true
+                blocks_input: spec.open
+                bg: .Some(ui.Color.clear())
+            })
+        },
+        |mut v| {
+            if spec.open {
+                v.key(.Escape, ui.Mods {}, on_close.clone())
+            }
+            v.rect(
+                "backdrop",
+                ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) },
+            )
+            if spec.open { v.on_click(on_close.clone()) }
+            v.decorative()
+
+            v.col(
+                "frame",
+                ui.Box {
+                    w: .Fill
+                    h: .Fill
+                    style: v.style(ui.Style {
+                        pad: ui.Insets { left: inset, top: inset + slide, right: inset, bottom: inset }
+                    })
+                },
+                |mut v| {
+                    if pad_top { v.spacer("sp-t", .Fixed { pt: 0.0 }, .Fill) }
+                    v.row("row", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                        if pad_left { v.spacer("sp-l", .Fill, .Fixed { pt: 0.0 }) }
+                        v.scroll(
+                            "panel",
+                            ui.Box {
+                                w: .Fixed { pt: panel_w }
+                                h: .Hug
+                                max_h
+                                gap: 2.0
+                                style: v.style(ui.Style {
+                                    overlay: true
+                                    blocks_input: spec.open
+                                    bg: .Some(t.bg)
+                                    border_w: 1.0
+                                    border: .Some(t.border)
+                                    radius: RADIUS
+                                    pad: ui.Insets.all(4.0)
+                                    shadow_blur: 8.0
+                                    shadow_dy: 4.0
+                                    shadow_alpha: t.shadow_alpha_sm * p
+                                    opacity: p
+                                })
+                            },
+                            |mut v| {
+                                if !spec.open { v.describe(ui.DISABLED, "") }
+                                draw_menu_items(mut v, items, t, on_select)
+                            },
+                        )
+                        if pad_right { v.spacer("sp-r", .Fill, .Fixed { pt: 0.0 }) }
+                    })
+                    if pad_bottom { v.spacer("sp-b", .Fixed { pt: 0.0 }, .Fill) }
+                },
+            )
+        },
+    )
+    let _ = move on_close
+}
+
+/// Visual surface style for `harmo.tooltip` (`tooltip.scss`: Default dark pill or Hint card).
+@derive(Copy, Eq, Show)
+pub enum TooltipVariant { Default, Hint }
+
+/// Configuration for `harmo.tooltip`.
+pub struct TooltipSpec {
+    pub text: str
+    pub visible: bool = false
+    pub variant: TooltipVariant = .Default
+    pub side: PopoverSide = .Bottom
+    pub max_width: f32 = 240.0
+}
+
+/// Harmo Tooltip (`tooltip.scss`): decorative floating pill (`Default` high-contrast surface
+/// or `Hint` bordered card) with subtle enter slide and non-blocking pointer pass-through.
+pub fn tooltip<Msg>(mut v: ui.View<Msg>, key: str, spec: TooltipSpec, t: Tokens) {
+    if !spec.visible || spec.text == "" { return }
+    let max_w: f32 = if spec.max_width > 0.0 {
+        spec.max_width
+    } else if spec.variant is .Hint {
+        280.0
+    } else {
+        240.0
+    }
+    let enter_dy: f32 = match spec.side {
+        .Top => 4.0
+        .Bottom => -4.0
+        .Left | .Right => 0.0
+    }
+    let (bg_col, fg_col, border_col, font_pt, pad) = match spec.variant {
+        .Default => (
+            if t.mode.is_dark() { rgb(0x252732u32) } else { t.text },
+            if t.mode.is_dark() { t.text } else { t.bg },
+            if t.mode.is_dark() { t.border } else { ui.Color.clear() },
+            FONT_SM,
+            ui.Insets.xy(8.0, SPACE_2XS),
+        )
+        .Hint => (
+            t.bg,
+            t.text_secondary,
+            t.border,
+            FONT_XS,
+            ui.Insets.xy(SPACE_XS, 8.0),
+        )
+    }
+    v.row(
+        key,
+        ui.Box {
+            w: .Hug
+            h: .Hug
+            max_w
+            style: v.style(ui.Style {
+                overlay: true
+                blocks_input: false
+                bg: .Some(bg_col)
+                border_w: 1.0
+                border: .Some(border_col)
+                radius: RADIUS
+                pad
+                shadow_blur: 8.0
+                shadow_dy: 4.0
+                shadow_alpha: t.shadow_alpha_sm
+                enter_dy
+            })
+        },
+        |mut v| {
+            v.decorative()
+            v.text_box(
+                "t",
+                spec.text,
+                .Hug,
+                .Hug,
+                v.style(ui.Style {
+                    font: ui.Font.sized(font_pt, ui.FACE_REGULAR)
+                    color: .Some(fg_col)
+                }),
+            )
+        },
+    )
+}
+
+/// One searchable command entry for `harmo.command_palette` (`command-menu.scss`).
+pub struct CommandItem {
+    pub id: u64
+    pub group: str = ""
+    pub label: str
+    pub description: str = ""
+    pub shortcut: str = ""
+    pub icon: Option<Icon> = .None
+}
+
+/// Configuration for `harmo.command_palette`.
+pub struct CommandPaletteSpec {
+    pub open: bool = false
+    pub query: str = ""
+    pub placeholder: str = "Type a command or search..."
+    pub empty_title: str = "No matching commands"
+    pub max_width: f32 = 600.0
+    pub max_list_height: f32 = 340.0
+}
+
+priv fn ascii_lower_byte(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+/// Case-insensitive ASCII substring test used by `command_palette` and `filter_commands`.
+pub fn contains_ascii_ci(haystack: str, needle: str) -> bool {
+    let nb = std.bytes.of_str(needle)
+    let nv = nb.view_of()
+    let nlen = nv.len()
+    if nlen == 0u64 { return true }
+    let hb = std.bytes.of_str(haystack)
+    let hv = hb.view_of()
+    let hlen = hv.len()
+    if nlen > hlen { return false }
+    let limit = hlen - nlen + 1u64
+    for i in 0..limit {
+        let matched = for j in 0..nlen {
+            if ascii_lower_byte(hv[i + j]) != ascii_lower_byte(nv[j]) {
+                break false
+            }
+        } else {
+            true
+        }
+        if matched { return true }
+    }
+    false
+}
+
+/// Returns true when `item` matches `query` (case-insensitive substring match against `label`,
+/// `description`, or `group`).
+pub fn command_matches(item: CommandItem, query: str) -> bool {
+    if query == "" { return true }
+    contains_ascii_ci(item.label, query)
+        || contains_ascii_ci(item.description, query)
+        || contains_ascii_ci(item.group, query)
+}
+
+/// Counts how many entries in `items` match `query` (for clamping keyboard `selected_index`).
+pub fn count_matching_commands(items: [CommandItem], query: str) -> u64 {
+    let n: u64 = 0u64
+    for i in 0..items.len() {
+        if command_matches(items[i], query) { n += 1u64 }
+    }
+    n
+}
+
+/// Harmo Command Menu trigger button (`command-menu.scss` `.hcommand-menu-trigger`): secondary
+/// search-styled button with leading magnifier icon, placeholder label, and trailing `kbd` hint.
+pub fn command_trigger<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    placeholder: str,
+    shortcut: str,
+    disabled: bool,
+    t: Tokens,
+    move on_open: Msg,
+) {
+    let trig_id = v.scope_id().child(key)
+    v.row(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Fixed { pt: CONTROL_HEIGHT }
+            gap: SPACE_2XS
+            align: .Center
+            style: v.style(ui.Style {
+                bg: .Some(t.bg_secondary)
+                border_w: 1.0
+                border: .Some(ui.Color.clear())
+                hover_border: if disabled { .None } else { .Some(t.primary) }
+                pressed_border: if disabled { .None } else { .Some(t.primary) }
+                radius: RADIUS
+                pad: ui.Insets.xy(10.0, 0.0)
+                opacity: if disabled { OPACITY_DISABLED } else { 1.0 }
+                focus_for: if disabled { ui.NO_KEY } else { trig_id }
+            })
+        },
+        |mut v| {
+            if disabled {
+                let _ = move on_open
+                v.describe(ui.DISABLED, placeholder)
+            } else {
+                v.on_click(move on_open)
+                v.describe(0u8, placeholder)
+            }
+            icon(mut v, "ic", .Search, 18.0, t.border_control)
+            v.text_box(
+                "l",
+                placeholder,
+                .Fill,
+                .Hug,
+                v.style(ui.Style {
+                    font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+                    color: .Some(t.text_secondary)
+                }),
+            )
+            if shortcut != "" {
+                kbd(mut v, "k", shortcut, t)
+            }
+        },
+    )
+}
+
+/// Harmo Command Palette (`command-menu.scss`): top-anchored instant-open keyboard command
+/// dialog (`max_w: 600pt`) with built-in case-insensitive filtering, Up/Down keyboard selection,
+/// Enter execution, Escape / backdrop close, group labels, and keyboard-hint footer.
+pub fn command_palette<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: CommandPaletteSpec,
+    items: [CommandItem],
+    selected_index: u64,
+    t: Tokens,
+    move on_close: Msg,
+    on_query: |move str| -> Msg,
+    on_move: |i32| -> Msg,
+    on_select: |u64| -> Msg,
+) {
+    if !spec.open {
+        let _ = move on_close
+        return
+    }
+    let vp_w = v.vp().w
+    let vp_h = v.vp().h
+    let top_pad: f32 = if vp_h * 0.12 < 96.0 { ui.nonneg_f32(vp_h * 0.12) } else { 96.0 }
+    let max_w: f32 = if spec.max_width > 0.0 { spec.max_width } else { 600.0 }
+    let max_h: f32 = if spec.max_list_height > 0.0 { spec.max_list_height } else { 340.0 }
+    let avail_w = ui.nonneg_f32(vp_w - SPACE_SM * 2.0)
+    let panel_w: f32 = if max_w < avail_w { max_w } else { avail_w }
+
+    let total_matches = count_matching_commands(items, spec.query)
+    let active_idx: u64 = if total_matches == 0u64 {
+        0u64
+    } else if selected_index >= total_matches {
+        total_matches - 1u64
+    } else {
+        selected_index
+    }
+    let active_id: Option<u64> = .None
+    let seen_idx: u64 = 0u64
+    for i in 0..items.len() {
+        if command_matches(items[i], spec.query) {
+            if seen_idx == active_idx {
+                active_id = .Some(items[i].id)
+                break
+            }
+            seen_idx += 1u64
+        }
+    }
+
+    let has_query = spec.query.len() > 0u64
+    let input_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        border_w: 0.0
+        pad: ui.Insets.xy(2.0, 6.0)
+        font: ui.Font.sized(FONT_BASE, ui.FACE_REGULAR)
+        color: .Some(if has_query { t.text } else { t.text_tertiary })
+        caret_ink: .Some(t.text)
+    })
+
+    v.stack(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Fill
+            style: v.style(ui.Style {
+                overlay: true
+                blocks_input: true
+                bg: .Some(t.dialog_backdrop)
+            })
+        },
+        |mut v| {
+            v.rect(
+                "backdrop",
+                ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) },
+            )
+            v.on_click(on_close.clone())
+            v.decorative()
+
+            v.col(
+                "wrap",
+                ui.Box {
+                    w: .Fill
+                    h: .Fill
+                    align: .Center
+                    style: v.style(ui.Style {
+                        pad: ui.Insets { left: SPACE_SM, top: top_pad, right: SPACE_SM, bottom: SPACE_SM }
+                    })
+                },
+                |mut v| {
+                    v.col(
+                        "panel",
+                        ui.Box {
+                            w: .Fixed { pt: panel_w }
+                            h: .Hug
+                            gap: 0.0
+                            style: v.style(ui.Style {
+                                overlay: true
+                                blocks_input: true
+                                bg: .Some(t.bg)
+                                border_w: 1.0
+                                border: .Some(t.border)
+                                radius: RADIUS
+                                shadow_blur: 12.0
+                                shadow_dy: 6.0
+                                shadow_alpha: t.shadow_alpha_sm
+                            })
+                        },
+                        |mut v| {
+                            v.describe_dialog()
+                            v.key(.Escape, ui.Mods {}, on_close.clone())
+                            v.key(.Up, ui.Mods {}, on_move(-1))
+                            v.key(.Down, ui.Mods {}, on_move(1))
+                            if active_id is .Some(cid) {
+                                v.key(.Enter, ui.Mods {}, on_select(cid))
+                            }
+
+                            // Top search input row
+                            v.row(
+                                "search-row",
+                                ui.Box {
+                                    w: .Fill
+                                    h: .Hug
+                                    gap: SPACE_XS
+                                    align: .Center
+                                    style: v.style(ui.Style { pad: ui.Insets.xy(SPACE_SM, SPACE_XS) })
+                                },
+                                |mut v| {
+                                    icon(mut v, "ic", .Search, 18.0, t.border_control)
+                                    v.field(
+                                        "q",
+                                        spec.placeholder,
+                                        spec.query,
+                                        ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: input_st },
+                                        |move txt| on_query(move txt),
+                                    )
+                                    v.on_key(.Up, ui.Mods {}, on_move(-1))
+                                    v.on_key(.Down, ui.Mods {}, on_move(1))
+                                    if active_id is .Some(cid) {
+                                        v.on_key(.Enter, ui.Mods {}, on_select(cid))
+                                    }
+                                    v.on_key(.Escape, ui.Mods {}, on_close.clone())
+                                },
+                            )
+                            divider(mut v, "d-top", t)
+
+                            // Filtered command results
+                            if total_matches == 0u64 {
+                                v.col(
+                                    "empty",
+                                    ui.Box {
+                                        w: .Fill
+                                        h: .Hug
+                                        align: .Center
+                                        style: v.style(ui.Style { pad: ui.Insets.xy(SPACE_SM, SPACE_MD) })
+                                    },
+                                    |mut v| {
+                                        v.text(
+                                            "msg",
+                                            spec.empty_title,
+                                            v.style(ui.Style {
+                                                font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+                                                color: .Some(t.text_tertiary)
+                                            }),
+                                        )
+                                    },
+                                )
+                            } else {
+                                v.scroll(
+                                    "list",
+                                    ui.Box {
+                                        w: .Fill
+                                        h: .Hug
+                                        max_h
+                                        gap: 2.0
+                                        style: v.style(ui.Style { pad: ui.Insets.all(6.0) })
+                                    },
+                                    |mut v| {
+                                        let match_pos: u64 = 0u64
+                                        let last_group_idx: Option<u64> = .None
+                                        for i in 0..items.len() {
+                                            if !command_matches(items[i], spec.query) { continue }
+                                            let is_active = match_pos == active_idx
+                                            let show_group = items[i].group != "" && match last_group_idx {
+                                                .None => true
+                                                .Some(prev) => items[i].group != items[prev].group
+                                            }
+                                            if show_group { last_group_idx = .Some(i) }
+                                            v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
+                                                if show_group {
+                                                    v.row(
+                                                        "grp",
+                                                        ui.Box {
+                                                            w: .Fill
+                                                            h: .Hug
+                                                            style: v.style(ui.Style {
+                                                                pad: ui.Insets { left: SPACE_XS, top: 8.0, right: SPACE_XS, bottom: 4.0 }
+                                                            })
+                                                        },
+                                                        |mut v| {
+                                                            v.text(
+                                                                "gt",
+                                                                items[i].group,
+                                                                v.style(ui.Style {
+                                                                    font: ui.Font.sized(FONT_3XS, ui.FACE_BOLD)
+                                                                    color: .Some(t.primary)
+                                                                }),
+                                                            )
+                                                        },
+                                                    )
+                                                }
+                                                v.row(
+                                                    "item",
+                                                    ui.Box {
+                                                        w: .Fill
+                                                        h: .Hug
+                                                        gap: SPACE_XS
+                                                        align: .Center
+                                                        style: v.style(ui.Style {
+                                                            bg: .Some(if is_active { t.bg_hover } else { ui.Color.clear() })
+                                                            hover_bg: .Some(t.bg_hover)
+                                                            pressed_bg: .Some(t.bg_active)
+                                                            radius: RADIUS_SM
+                                                            pad: ui.Insets.xy(SPACE_XS, 8.0)
+                                                        })
+                                                    },
+                                                    |mut v| {
+                                                        v.on_click(on_select(items[i].id))
+                                                        v.describe(
+                                                            if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE },
+                                                            items[i].label,
+                                                        )
+                                                        if items[i].icon is .Some(ic) {
+                                                            icon(
+                                                                mut v,
+                                                                "ic",
+                                                                ic,
+                                                                18.0,
+                                                                if is_active { t.primary } else { t.text_secondary },
+                                                            )
+                                                        }
+                                                        v.col("copy", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
+                                                            v.text_box(
+                                                                "l",
+                                                                items[i].label,
+                                                                .Fill,
+                                                                .Hug,
+                                                                v.style(ui.Style {
+                                                                    font: ui.Font.sized(
+                                                                        FONT_SM,
+                                                                        if is_active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR },
+                                                                    )
+                                                                    color: .Some(t.text)
+                                                                }),
+                                                            )
+                                                            if items[i].description != "" {
+                                                                v.text_box(
+                                                                    "d",
+                                                                    items[i].description,
+                                                                    .Fill,
+                                                                    .Hug,
+                                                                    v.style(ui.Style {
+                                                                        font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR)
+                                                                        color: .Some(t.text_tertiary)
+                                                                    }),
+                                                                )
+                                                            }
+                                                        })
+                                                        if items[i].shortcut != "" {
+                                                            kbd(mut v, "k", items[i].shortcut, t)
+                                                        }
+                                                    },
+                                                )
+                                            })
+                                            match_pos += 1u64
+                                        }
+                                    },
+                                )
+                                divider(mut v, "d-foot", t)
+                                v.row(
+                                    "foot",
+                                    ui.Box {
+                                        w: .Fill
+                                        h: .Hug
+                                        gap: SPACE_SM
+                                        justify: .End
+                                        align: .Center
+                                        style: v.style(ui.Style { pad: ui.Insets.xy(SPACE_XS, 8.0) })
+                                    },
+                                    |mut v| {
+                                        v.row("h1", ui.Box { w: .Hug, h: .Hug, gap: SPACE_2XS, align: .Center }, |mut v| {
+                                            kbd(mut v, "k", "Up/Down", t)
+                                            v.text(
+                                                "t",
+                                                "Navigate",
+                                                v.style(ui.Style { font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
+                                            )
+                                        })
+                                        v.row("h2", ui.Box { w: .Hug, h: .Hug, gap: SPACE_2XS, align: .Center }, |mut v| {
+                                            kbd(mut v, "k", "Enter", t)
+                                            v.text(
+                                                "t",
+                                                "Run",
+                                                v.style(ui.Style { font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
+                                            )
+                                        })
+                                        v.row("h3", ui.Box { w: .Hug, h: .Hug, gap: SPACE_2XS, align: .Center }, |mut v| {
+                                            kbd(mut v, "k", "Esc", t)
+                                            v.text(
+                                                "t",
+                                                "Close",
+                                                v.style(ui.Style { font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
+                                            )
+                                        })
+                                    },
+                                )
+                            }
+                        },
+                    )
+                },
+            )
+        },
+    )
+    let _ = move on_close
+}

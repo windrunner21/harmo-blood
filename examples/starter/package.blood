@@ -1,0 +1,34 @@
+/// Minimal single-file starter desktop app built with `harmo` + `harmo.app`.
+/// Copy this directory to bootstrap a new native GPU Harmo desktop app in 30 seconds.
+Package {
+    name: "harmo.starter"
+    version: "0.2.0"
+    entry: "harmo.starter.main"
+    caps: []
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep { name: "harmo" }
+        Dep { name: "harmo.app" }
+    ]
+    test_deps: [
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    batches: [
+        Batch {
+            name: "harmo.starter"
+            marks: [.Leaf]
+            include: ["examples/starter/*.blood"]
+            exclude: ["examples/starter/*_tests.blood"]
+        }
+        Batch {
+            name: "tests"
+            marks: [.Test, .Leaf]
+            include: ["examples/starter/*_tests.blood"]
+        }
+    ]
+}

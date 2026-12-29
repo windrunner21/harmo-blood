@@ -1,0 +1,516 @@
+// Pure-Blood runtime custom brand OKLCH palette generator matching Harmo's
+// `harmo/packages/cli/src/palettes/{color.ts,palettes.ts,palette.ts}` 1-to-1.
+// Zero external tools, zero heap allocations, guaranteed WCAG AA contrast across Light, Dark, and Blood modes.
+namespace harmo
+
+priv const BRAND_WHITE: u32 = 0xffffffu32
+priv const BRAND_BLACK: u32 = 0x000000u32
+priv const BRAND_DARK_PAGE: u32 = 0x14151bu32
+priv const BRAND_AA: f64 = 4.6
+priv const BRAND_TINT_FLOOR: f64 = 1.1
+priv const BRAND_LIGHT_HOVER_SHARE: f64 = 0.85
+priv const BRAND_LIGHT_PRESSED_SHARE: f64 = 0.74
+priv const BRAND_DARK_FILL_REST: f64 = 5.5
+priv const BRAND_DARK_FILL_HOVER: f64 = 4.6
+priv const BRAND_DARK_FILL_PRESSED: f64 = 6.35
+priv const BRAND_PI: f64 = 3.14159265358979323846
+
+@derive(Copy)
+priv struct Oklch {
+    l: f64
+    c: f64
+    h: f64
+}
+
+@derive(Copy)
+priv struct Sat {
+    c: f64
+    share: f64
+}
+
+@derive(Copy)
+priv struct CurvePt {
+    l: f64
+    h: f64
+}
+
+@derive(Copy)
+priv struct RoleHues {
+    primary: f64
+    hover: f64
+    active: f64
+    tint: f64
+    dark_primary: f64
+    dark_hover: f64
+    dark_tint: f64
+    dark_fill: f64
+}
+
+priv struct BrandRef {
+    is_amber: bool
+    hues: RoleHues
+    c0: CurvePt
+    c1: CurvePt
+    c2: CurvePt
+    c3: CurvePt
+}
+
+priv fn srgb_decode(v: f64) -> f64 {
+    if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) }
+}
+
+priv fn srgb_encode(v: f64) -> f64 {
+    let c = if v <= 0.0 { 0.0 } else if v >= 1.0 { 1.0 } else { v }
+    if c <= 0.0031308 { 12.92 * c } else { 1.055 * std.f64.pow(c, 1.0 / 2.4) - 0.055 }
+}
+
+priv fn round_u8(v: f64) -> u32 {
+    let scaled = srgb_encode(v) * 255.0
+    let n = std.f64.floor(scaled + 0.5).to_i64()
+    if n <= 0i64 { 0u32 } else if n >= 255i64 { 255u32 } else { n.to_u32() }
+}
+
+priv fn linear_of_hex(hex: u32) -> (f64, f64, f64) {
+    let r = srgb_decode(((hex >> 16u32) & 0xffu32).to_f64() / 255.0)
+    let g = srgb_decode(((hex >> 8u32) & 0xffu32).to_f64() / 255.0)
+    let b = srgb_decode((hex & 0xffu32).to_f64() / 255.0)
+    (r, g, b)
+}
+
+priv fn oklch_to_linear(l_ok: f64, c_ok: f64, h_deg: f64) -> (f64, f64, f64) {
+    let rad = h_deg * BRAND_PI / 180.0
+    let a = c_ok * std.f64.cos(rad)
+    let b = c_ok * std.f64.sin(rad)
+    let l0 = l_ok + 0.3963377774 * a + 0.2158037573 * b
+    let m0 = l_ok - 0.1055613458 * a - 0.0638541728 * b
+    let s0 = l_ok - 0.0894841775 * a - 1.291485548 * b
+    let l = l0 * l0 * l0
+    let m = m0 * m0 * m0
+    let s = s0 * s0 * s0
+    (
+        4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+    )
+}
+
+priv fn in_gamut(r: f64, g: f64, b: f64) -> bool {
+    let eps: f64 = 1.0e-7
+    r >= -eps && r <= 1.0 + eps && g >= -eps && g <= 1.0 + eps && b >= -eps && b <= 1.0 + eps
+}
+
+priv fn max_chroma(l_ok: f64, h_deg: f64) -> f64 {
+    let lo: f64 = 0.0
+    let hi: f64 = 0.5
+    for _ in 0..40 {
+        let mid = (lo + hi) * 0.5
+        let (r, g, b) = oklch_to_linear(l_ok, mid, h_deg)
+        if in_gamut(r, g, b) { lo = mid } else { hi = mid }
+    }
+    lo
+}
+
+priv fn hex_of_oklch(l_ok: f64, c_ok: f64, h_deg: f64) -> u32 {
+    let mc = max_chroma(l_ok, h_deg)
+    let clamped_c = if c_ok < mc { c_ok } else { mc }
+    let (r, g, b) = oklch_to_linear(l_ok, clamped_c, h_deg)
+    (round_u8(r) << 16u32) | (round_u8(g) << 8u32) | round_u8(b)
+}
+
+priv fn around(deg: f64) -> f64 {
+    let m = deg - std.f64.floor(deg / 360.0) * 360.0
+    if m < 0.0 { m + 360.0 } else if m >= 360.0 { m - 360.0 } else { m }
+}
+
+priv fn turn(from: f64, to: f64) -> f64 {
+    around(to - from + 540.0) - 180.0
+}
+
+priv fn apart(a: f64, b: f64) -> f64 {
+    let d = turn(b, a)
+    if d < 0.0 { -d } else { d }
+}
+
+priv fn oklch_of_hex(hex: u32) -> Oklch {
+    let (r, g, b) = linear_of_hex(hex)
+    let l = std.f64.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    let m = std.f64.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    let s = std.f64.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    let l_ok = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s
+    let a_ok = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
+    let b_ok = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+    let c_ok = std.f64.hypot(a_ok, b_ok)
+    let h_deg = around(std.f64.atan2(b_ok, a_ok) * 180.0 / BRAND_PI)
+    Oklch { l: l_ok, c: c_ok, h: h_deg }
+}
+
+priv fn hex_luminance(hex: u32) -> f64 {
+    let (r, g, b) = linear_of_hex(hex)
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+priv fn hex_contrast(a: u32, b: u32) -> f64 {
+    let x = hex_luminance(a)
+    let y = hex_luminance(b)
+    let hi = if x >= y { x } else { y }
+    let lo = if x >= y { y } else { x }
+    (hi + 0.05) / (lo + 0.05)
+}
+
+priv fn mix_with_black(hex: u32, share: f64) -> u32 {
+    let o = oklch_of_hex(hex)
+    hex_of_oklch(o.l * share, o.c * share, o.h)
+}
+
+priv fn hex_saturation(hex: u32) -> Sat {
+    let o = oklch_of_hex(hex)
+    let mc = max_chroma(o.l, o.h)
+    let share = if mc > 0.0 { o.c / mc } else { 0.0 }
+    Sat { c: o.c, share }
+}
+
+priv fn scale_sat(s: Sat, k: f64) -> Sat {
+    Sat { c: s.c * k, share: s.share * k }
+}
+
+priv fn solve_hex(h_deg: f64, sat: Sat, against: u32, wanted: f64) -> u32 {
+    let light = hex_contrast(against, BRAND_BLACK) >= hex_contrast(against, BRAND_WHITE)
+    let lo: f64 = 0.05
+    let hi: f64 = 0.99
+    for _ in 0..50 {
+        let mid = (lo + hi) * 0.5
+        let mc = max_chroma(mid, h_deg) * sat.share
+        let ch = if mc < sat.c { mc } else { sat.c }
+        let candidate = hex_of_oklch(mid, ch, h_deg)
+        let too_strong = hex_contrast(candidate, against) > wanted
+        if (light && too_strong) || (!light && !too_strong) {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    let final_l = if light { lo } else { hi }
+    let mc = max_chroma(final_l, h_deg) * sat.share
+    let ch = if mc < sat.c { mc } else { sat.c }
+    hex_of_oklch(final_l, ch, h_deg)
+}
+
+priv fn tint_under(text_hex: u32, tint_hex: u32) -> u32 {
+    if hex_contrast(text_hex, tint_hex) >= BRAND_AA { return tint_hex }
+    let t_ok = oklch_of_hex(tint_hex)
+    let own = hex_saturation(tint_hex)
+    let faintest = solve_hex(t_ok.h, own, BRAND_WHITE, BRAND_TINT_FLOOR)
+    if hex_contrast(text_hex, faintest) < BRAND_AA { return faintest }
+    let lo = t_ok.l
+    let hi = oklch_of_hex(faintest).l
+    for _ in 0..50 {
+        let mid = (lo + hi) * 0.5
+        let mc = max_chroma(mid, t_ok.h) * own.share
+        let ch = if mc < own.c { mc } else { own.c }
+        let candidate = hex_of_oklch(mid, ch, t_ok.h)
+        if hex_contrast(text_hex, candidate) >= BRAND_AA { hi = mid } else { lo = mid }
+    }
+    let mc = max_chroma(hi, t_ok.h) * own.share
+    let ch = if mc < own.c { mc } else { own.c }
+    let found = hex_of_oklch(hi, ch, t_ok.h)
+    if hex_contrast(text_hex, found) >= BRAND_AA { found } else { faintest }
+}
+
+priv fn curve_pt(hex: u32) -> CurvePt {
+    let o = oklch_of_hex(hex)
+    CurvePt { l: o.l, h: o.h }
+}
+
+priv fn make_ref(
+    is_amber: bool,
+    hues: RoleHues,
+    tint_hex: u32,
+    pri_hex: u32,
+    hov_hex: u32,
+    act_hex: u32,
+) -> BrandRef {
+    // Harmo's 4 light shades are always strictly descending in L: tint > primary > hover > active.
+    BrandRef {
+        is_amber
+        hues
+        c0: curve_pt(tint_hex)
+        c1: curve_pt(pri_hex)
+        c2: curve_pt(hov_hex)
+        c3: curve_pt(act_hex)
+    }
+}
+
+priv fn hue_at_ref(r: BrandRef, l_val: f64) -> f64 {
+    if l_val >= r.c0.l { return r.c0.h }
+    if l_val <= r.c3.l { return r.c3.h }
+    if l_val >= r.c1.l {
+        let t = (r.c0.l - l_val) / (r.c0.l - r.c1.l)
+        return around(r.c0.h + t * turn(r.c0.h, r.c1.h))
+    }
+    if l_val >= r.c2.l {
+        let t = (r.c1.l - l_val) / (r.c1.l - r.c2.l)
+        return around(r.c1.h + t * turn(r.c1.h, r.c2.h))
+    }
+    let t = (r.c2.l - l_val) / (r.c2.l - r.c3.l)
+    around(r.c2.h + t * turn(r.c2.h, r.c3.h))
+}
+
+priv fn role_hue(h: RoleHues, role: u64) -> f64 {
+    match role {
+        0u64 => h.primary
+        1u64 => h.hover
+        2u64 => h.active
+        3u64 => h.tint
+        4u64 => h.dark_primary
+        5u64 => h.dark_hover
+        6u64 => h.dark_tint
+        _ => h.dark_fill
+    }
+}
+
+priv fn ref_by_idx(idx: u64) -> BrandRef {
+    match idx {
+        0u64 => make_ref(
+            false,
+            RoleHues {
+                primary: oklch_of_hex(0x5e3de8u32).h
+                hover: oklch_of_hex(0x2e1a8fu32).h
+                active: oklch_of_hex(0x241267u32).h
+                tint: oklch_of_hex(0xebe8fdu32).h
+                dark_primary: oklch_of_hex(0xa594f7u32).h
+                dark_hover: oklch_of_hex(0xc7bcfau32).h
+                dark_tint: oklch_of_hex(0x2a2352u32).h
+                dark_fill: oklch_of_hex(0x6b4de6u32).h
+            },
+            0xebe8fdu32,
+            0x5e3de8u32,
+            0x2e1a8fu32,
+            0x241267u32,
+        )
+        1u64 => make_ref(
+            false,
+            RoleHues { primary: 257.0, hover: 253.0, active: 253.0, tint: 198.0, dark_primary: 228.0, dark_hover: 212.0, dark_tint: 253.0, dark_fill: 256.0 },
+            0xcff0f1u32,
+            0x1f5eb2u32,
+            0x0d335cu32,
+            0x082543u32,
+        )
+        2u64 => make_ref(
+            false,
+            RoleHues { primary: 142.0, hover: 148.0, active: 152.0, tint: 133.0, dark_primary: 139.0, dark_hover: 138.0, dark_tint: 150.0, dark_fill: 141.0 },
+            0xe0eed7u32,
+            0x246d1eu32,
+            0x0e3b19u32,
+            0x092a15u32,
+        )
+        3u64 => make_ref(
+            false,
+            RoleHues { primary: 17.0, hover: 0.0, active: 353.0, tint: 352.0, dark_primary: 9.0, dark_hover: 357.0, dark_tint: 2.0, dark_fill: 19.0 },
+            0xffe3eeu32,
+            0xb22a40u32,
+            0x621234u32,
+            0x470c2cu32,
+        )
+        4u64 => make_ref(
+            true,
+            RoleHues { primary: 39.0, hover: 36.0, active: 40.0, tint: 94.0, dark_primary: 59.0, dark_hover: 81.0, dark_tint: 38.0, dark_fill: 41.0 },
+            0xfbeaadu32,
+            0xa1411fu32,
+            0x5d1e0cu32,
+            0x411708u32,
+        )
+        5u64 => make_ref(
+            false,
+            RoleHues { primary: 186.0, hover: 192.0, active: 196.0, tint: 172.0, dark_primary: 178.0, dark_hover: 172.0, dark_tint: 186.0, dark_fill: 186.0 },
+            0xd2f1e6u32,
+            0x226963u32,
+            0x0e3937u32,
+            0x092829u32,
+        )
+        _ => make_ref(
+            false,
+            RoleHues { primary: 352.0, hover: 358.0, active: 2.0, tint: 326.0, dark_primary: 346.0, dark_hover: 340.0, dark_tint: 350.0, dark_fill: 352.0 },
+            0xf9e4f9u32,
+            0xac2970u32,
+            0x621236u32,
+            0x480c24u32,
+        )
+    }
+}
+
+priv fn parse_nibble(b: u8) -> Option<u32> {
+    if b >= 48u8 && b <= 57u8 { return .Some((b - 48u8).to_u32()) }
+    if b >= 65u8 && b <= 70u8 { return .Some((b - 55u8).to_u32()) }
+    if b >= 97u8 && b <= 102u8 { return .Some((b - 87u8).to_u32()) }
+    .None
+}
+
+/// Parses a `#RGB`, `RGB`, `#RRGGBB`, or `RRGGBB` hex string (ignoring surrounding ASCII
+/// whitespace) into a 24-bit RGB integer `0xRRGGBB`.
+pub fn parse_hex_rgb(input: str) -> Option<u32> {
+    let raw = std.bytes.of_str(input)
+    let bytes = raw.view_of()
+    let lo: u64 = 0u64
+    let hi: u64 = bytes.len()
+    while lo < hi && (bytes[lo] == 32u8 || bytes[lo] == 9u8 || bytes[lo] == 10u8 || bytes[lo] == 13u8) {
+        lo += 1u64
+    }
+    while hi > lo && (bytes[hi - 1u64] == 32u8 || bytes[hi - 1u64] == 9u8 || bytes[hi - 1u64] == 10u8 || bytes[hi - 1u64] == 13u8) {
+        hi -= 1u64
+    }
+    if lo < hi && bytes[lo] == 35u8 { lo += 1u64 }
+    let n = hi - lo
+    if n == 3u64 {
+        let .Some(r) = parse_nibble(bytes[lo]) else { return .None }
+        let .Some(g) = parse_nibble(bytes[lo + 1u64]) else { return .None }
+        let .Some(b) = parse_nibble(bytes[lo + 2u64]) else { return .None }
+        return .Some(((r * 17u32) << 16u32) | ((g * 17u32) << 8u32) | (b * 17u32))
+    }
+    if n == 6u64 {
+        let out: u32 = 0u32
+        for i in 0..6u64 {
+            let .Some(d) = parse_nibble(bytes[lo + i]) else { return .None }
+            out = (out << 4u32) | d
+        }
+        return .Some(out)
+    }
+    .None
+}
+
+/// Resolves a complete WCAG AA `Tokens` set for `mode` from any 24-bit sRGB brand color
+/// (`0xRRGGBB`), using Harmo's exact OKLCH palette algorithm (preserving brand hue & lightness
+/// where contrast allows, darkening only to meet AA, and adapting every hover/active/tint/dark
+/// role from the nearest Harmo reference accent curves).
+pub fn Tokens.from_brand(mode: Mode, brand_rgb: u32) -> Tokens {
+    let brand = brand_rgb & 0x00ff_ffffu32
+    let o = oklch_of_hex(brand)
+    let own = hex_saturation(brand)
+    let keep = hex_contrast(brand, BRAND_WHITE) >= 4.5
+
+    if o.c < 0.03 {
+        let base = Tokens.resolve(mode, .Mono)
+        match mode {
+            .Light => {
+                let pri = if keep { brand } else { solve_hex(o.h, own, BRAND_WHITE, BRAND_AA) }
+                let tint = tint_under(pri, 0xebeef1u32)
+                let final_pri = if hex_contrast(pri, tint) < BRAND_AA {
+                    solve_hex(o.h, own, tint, BRAND_AA)
+                } else {
+                    pri
+                }
+                let fill_hov = mix_with_black(final_pri, BRAND_LIGHT_HOVER_SHARE)
+                let fill_act = mix_with_black(final_pri, BRAND_LIGHT_PRESSED_SHARE)
+                Tokens {
+                    primary: rgb(final_pri)
+                    primary_tint: rgb(tint)
+                    primary_fill: rgb(final_pri)
+                    primary_fill_hover: rgb(fill_hov)
+                    primary_fill_active: rgb(fill_act)
+                    ..base
+                }
+            }
+            .Dark | .Blood => base
+        }
+    } else {
+        // Find the two closest Harmo reference accent curves at the brand's own lightness L.
+        let best_a_idx: u64 = 0u64
+        let best_a_dist: f64 = 999.0
+        let best_a_at: f64 = 0.0
+        let best_b_idx: u64 = 1u64
+        let best_b_dist: f64 = 999.0
+        let best_b_at: f64 = 0.0
+
+        for idx in 0..7u64 {
+            let r = ref_by_idx(idx)
+            let at = hue_at_ref(r, o.l)
+            let dist = apart(o.h, at)
+            if dist < best_a_dist {
+                best_b_idx = best_a_idx
+                best_b_dist = best_a_dist
+                best_b_at = best_a_at
+                best_a_idx = idx
+                best_a_dist = dist
+                best_a_at = at
+            } else if dist < best_b_dist {
+                best_b_idx = idx
+                best_b_dist = dist
+                best_b_at = at
+            }
+        }
+
+        let ref_a = ref_by_idx(best_a_idx)
+        let ref_b = ref_by_idx(best_b_idx)
+        let total = best_a_dist + best_b_dist
+        let wa = if total == 0.0 { 1.0 } else { best_b_dist / total }
+        let wb = 1.0 - wa
+
+        let h_pri = around(o.h + wa * turn(best_a_at, role_hue(ref_a.hues, 0u64)) + wb * turn(best_b_at, role_hue(ref_b.hues, 0u64)))
+        let h_hov = around(o.h + wa * turn(best_a_at, role_hue(ref_a.hues, 1u64)) + wb * turn(best_b_at, role_hue(ref_b.hues, 1u64)))
+        let h_act = around(o.h + wa * turn(best_a_at, role_hue(ref_a.hues, 2u64)) + wb * turn(best_b_at, role_hue(ref_b.hues, 2u64)))
+        let h_tint = around(o.h + wa * turn(best_a_at, role_hue(ref_a.hues, 3u64)) + wb * turn(best_b_at, role_hue(ref_b.hues, 3u64)))
+        let h_dpri = around(o.h + wa * turn(best_a_at, role_hue(ref_a.hues, 4u64)) + wb * turn(best_b_at, role_hue(ref_b.hues, 4u64)))
+        let h_dhov = around(o.h + wa * turn(best_a_at, role_hue(ref_a.hues, 5u64)) + wb * turn(best_b_at, role_hue(ref_b.hues, 5u64)))
+        let h_dtint = around(o.h + wa * turn(best_a_at, role_hue(ref_a.hues, 6u64)) + wb * turn(best_b_at, role_hue(ref_b.hues, 6u64)))
+        let h_dfill = around(o.h + wa * turn(best_a_at, role_hue(ref_a.hues, 7u64)) + wb * turn(best_b_at, role_hue(ref_b.hues, 7u64)))
+
+        let ps_pri = hex_saturation(0x5e3de8u32)
+        let k_raw = if ps_pri.share > 0.0 { own.share / ps_pri.share } else { 1.0 }
+        let k = if k_raw < 1.0 { k_raw } else { 1.0 }
+        let amber = (if ref_a.is_amber { wa } else { 0.0 }) + (if ref_b.is_amber { wb } else { 0.0 })
+
+        let base = Tokens.resolve(mode, .Purple)
+        match mode {
+            .Light => {
+                let pri = if keep { brand } else { solve_hex(h_pri, own, BRAND_WHITE, BRAND_AA) }
+                let hov = solve_hex(h_hov, scale_sat(hex_saturation(0x2e1a8fu32), k), BRAND_WHITE, hex_contrast(0x2e1a8fu32, BRAND_WHITE))
+                let act = solve_hex(h_act, scale_sat(hex_saturation(0x241267u32), k), BRAND_WHITE, hex_contrast(0x241267u32, BRAND_WHITE))
+                let ps_tint = hex_saturation(0xebe8fdu32)
+                let tint_sat = scale_sat(Sat { c: 0.035 + (0.08 - 0.035) * amber, share: ps_tint.share * 2.0 }, k)
+                let tint = solve_hex(h_tint, tint_sat, BRAND_WHITE, hex_contrast(0xebe8fdu32, BRAND_WHITE))
+                let fill_hov = mix_with_black(pri, BRAND_LIGHT_HOVER_SHARE)
+                let fill_act = mix_with_black(pri, BRAND_LIGHT_PRESSED_SHARE)
+                Tokens {
+                    primary: rgb(pri)
+                    primary_hover: rgb(hov)
+                    primary_active: rgb(act)
+                    primary_tint: rgb(tint)
+                    primary_fill: rgb(pri)
+                    primary_fill_hover: rgb(fill_hov)
+                    primary_fill_active: rgb(fill_act)
+                    on_primary: rgb(BRAND_WHITE)
+                    switch_thumb: rgb(BRAND_WHITE)
+                    ..base
+                }
+            }
+            .Dark | .Blood => {
+                let dpri = solve_hex(h_dpri, scale_sat(hex_saturation(0xa594f7u32), k), BRAND_DARK_PAGE, hex_contrast(0xa594f7u32, BRAND_DARK_PAGE))
+                let dhov = solve_hex(h_dhov, scale_sat(hex_saturation(0xc7bcfau32), k), BRAND_DARK_PAGE, hex_contrast(0xc7bcfau32, BRAND_DARK_PAGE))
+                let ps_dtint = hex_saturation(0x2a2352u32)
+                let dtint_c = if ps_dtint.c * 0.8 > 0.05 { ps_dtint.c * 0.8 } else { 0.05 }
+                let dtint = solve_hex(h_dtint, scale_sat(Sat { c: dtint_c, share: ps_dtint.share }, k), BRAND_DARK_PAGE, hex_contrast(0x2a2352u32, BRAND_DARK_PAGE))
+                let fill_sat = scale_sat(hex_saturation(0x7a5cf0u32), k)
+                let dfill = solve_hex(h_dfill, fill_sat, BRAND_WHITE, BRAND_DARK_FILL_REST)
+                let dfill_hov = solve_hex(h_dfill, fill_sat, BRAND_WHITE, BRAND_DARK_FILL_HOVER)
+                let dfill_act = solve_hex(h_dfill, fill_sat, BRAND_WHITE, BRAND_DARK_FILL_PRESSED)
+                Tokens {
+                    primary: rgb(dpri)
+                    primary_hover: rgb(dhov)
+                    primary_active: rgb(dhov)
+                    primary_tint: rgb(dtint)
+                    primary_fill: rgb(dfill)
+                    primary_fill_hover: rgb(dfill_hov)
+                    primary_fill_active: rgb(dfill_act)
+                    on_primary: rgb(BRAND_WHITE)
+                    switch_thumb: rgb(BRAND_WHITE)
+                    ..base
+                }
+            }
+        }
+    }
+}
+
+/// Convenience wrapper over `Tokens.from_brand` accepting a CSS hex string (`"#0f75b6"`, `"#07b"`, etc.).
+pub fn Tokens.from_brand_hex(mode: Mode, hex: str) -> Option<Tokens> {
+    let .Some(rgb_u32) = parse_hex_rgb(hex) else { return .None }
+    .Some(Tokens.from_brand(mode, rgb_u32))
+}
