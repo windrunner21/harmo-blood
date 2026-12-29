@@ -26,7 +26,7 @@ jobs:
             label: Linux x86_64 (Vulkan)
             archive: tar.gz
             ext: ""
-          - os: macos-15
+          - os: macos-14
             target: macos-arm64
             label: macOS arm64 (Metal)
             archive: tar.gz
@@ -76,8 +76,10 @@ jobs:
           curl -fsSL "$url" -o /tmp/blood.tar.gz
           mkdir -p "$HOME/.local/blood"
           tar -xzf /tmp/blood.tar.gz -C "$HOME/.local/blood"
-          echo "$HOME/.local/blood" >> "$GITHUB_PATH"
-          "$HOME/.local/blood/blood" --version
+          bin_path="$(find "$HOME/.local/blood" -maxdepth 3 -name blood -type f | head -n1)"
+          bin_dir="$(dirname "$bin_path")"
+          echo "$bin_dir" >> "$GITHUB_PATH"
+          "$bin_path" --version
 
       - name: Install Blood ${{ env.BLOOD_VERSION }} (Windows)
         if: runner.os == 'Windows'
@@ -85,10 +87,16 @@ jobs:
         run: |
           $url = "https://github.com/anomalyco/blood/releases/download/v$env:BLOOD_VERSION/blood-$env:BLOOD_VERSION-${{ matrix.target }}.zip"
           Invoke-WebRequest -Uri $url -OutFile "$env:TEMP\blood.zip"
-          New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.local\blood" | Out-Null
-          Expand-Archive -Path "$env:TEMP\blood.zip" -DestinationPath "$env:USERPROFILE\.local\blood" -Force
-          Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.local\blood"
-          & "$env:USERPROFILE\.local\blood\blood.exe" --version
+          $dest = "$env:USERPROFILE\.local\blood"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Expand-Archive -Path "$env:TEMP\blood.zip" -DestinationPath $dest -Force
+          $exe = Get-ChildItem -Path $dest -Recurse -Filter "blood.exe" | Select-Object -First 1
+          if (-not $exe) {
+            Get-ChildItem -Path $dest -Recurse | Format-Table FullName
+            throw "blood.exe not found in archive"
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $exe.DirectoryName
+          & $exe.FullName --version
 
       - name: Fetch locked dependencies, check, lint & test
         shell: bash
