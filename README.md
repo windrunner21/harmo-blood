@@ -6,7 +6,7 @@ Ship Linear-, Mail-, and Postman-grade GPU desktop apps as **~1.6 MB native bina
 
 Every measure, radius, golden-ratio spacing step (`6, 10, 16, 26, 42 pt`), 120fps spring transition, analytic SDF vector icon, and WCAG AA OKLCH color token mirrors [`@harmo-ui/css`](https://github.com/windrunner21/harmo) 1-to-1, plus **Blood Edition** calibrated directly from Blood's official `ui.tokens` slate (`#0F1216` / `#15191E`) and crimson (`#C52B30` / `#E8605B`) palette.
 
-> **Status:** Early Preview (`v0.1.0`), pinned to Blood toolchain `0.0.22`.
+> **Status:** Early Preview (`v0.1.0`), pinned to Blood toolchain `0.0.25`.
 
 ## Three native desktop apps · 1.6 MB each
 
@@ -153,8 +153,8 @@ bun scripts/generate-tokens.ts --brand "#0f75b6"
 ## Project layout
 
 ```text
-workspace.blood              Blood workspace (toolchain 0.0.22, pkg/harmo + 3 desktop demos)
-package.lock                 BLAKE3-verified Blood 0.0.22 dependencies (zero vendored SDK code)
+workspace.blood              Blood workspace (toolchain 0.0.25, pkg/harmo + 3 desktop demos)
+package.lock                 BLAKE3-verified Blood 0.0.25 dependencies (zero vendored SDK code)
 pkg/harmo/                   Pure reusable UI library (`name: "harmo"`, `caps: []`)
   package.blood              Library manifest + test batch
   tokens.blood               Generated WCAG AA OKLCH tokens + official Blood `ui.tokens` mode

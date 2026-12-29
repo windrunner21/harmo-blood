@@ -6,61 +6,61 @@
 namespace harmo
 
 /// Micro-interaction transitions: 100ms (--harmo-duration-faster).
-pub const MOTION_FASTER: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.10, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 0.10, bounce: 0.0 }
+pub const MOTION_FASTER: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.10, bounce: 0.0 }
+    exit: motion.Spring { duration: 0.10, bounce: 0.0 }
 }
 
 /// Fast feedback and exit transitions: 150ms (--harmo-duration-fast).
-pub const MOTION_FAST: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.15, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 0.15, bounce: 0.0 }
+pub const MOTION_FAST: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.15, bounce: 0.0 }
+    exit: motion.Spring { duration: 0.15, bounce: 0.0 }
 }
 
 /// Standard control transitions: 200ms in, 150ms out (--harmo-duration-normal / fast).
-pub const MOTION_NORMAL: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.20, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 0.15, bounce: 0.0 }
+pub const MOTION_NORMAL: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.20, bounce: 0.0 }
+    exit: motion.Spring { duration: 0.15, bounce: 0.0 }
 }
 
 /// Switch thumb & track transition: 200ms symmetric (switch.scss).
-pub const MOTION_SWITCH: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.20, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 0.20, bounce: 0.0 }
+pub const MOTION_SWITCH: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.20, bounce: 0.0 }
+    exit: motion.Spring { duration: 0.20, bounce: 0.0 }
 }
 
 /// Tabs underline & segmented control pill glide: 200ms symmetric (tabs.scss).
-pub const MOTION_TABS: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.20, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 0.20, bounce: 0.0 }
+pub const MOTION_TABS: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.20, bounce: 0.0 }
+    exit: motion.Spring { duration: 0.20, bounce: 0.0 }
 }
 
 /// Modal Dialog & overlay backdrop: 200ms open, 150ms close (dialog.scss / drawer.scss).
-pub const MOTION_DIALOG: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.20, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 0.15, bounce: 0.0 }
+pub const MOTION_DIALOG: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.20, bounce: 0.0 }
+    exit: motion.Spring { duration: 0.15, bounce: 0.0 }
 }
 
 /// Right Drawer slide: 300ms open (--harmo-duration-slow), 150ms close (--harmo-duration-fast).
-pub const MOTION_DRAWER: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.30, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 0.15, bounce: 0.0 }
+pub const MOTION_DRAWER: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.30, bounce: 0.0 }
+    exit: motion.Spring { duration: 0.15, bounce: 0.0 }
 }
 
 /// Collapsible sidebar rail width: 200ms symmetric (sidebar.scss).
-pub const MOTION_SIDEBAR: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.20, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 0.20, bounce: 0.0 }
+pub const MOTION_SIDEBAR: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.20, bounce: 0.0 }
+    exit: motion.Spring { duration: 0.20, bounce: 0.0 }
 }
 
 /// Toast slide and stacking fan-out: 400ms symmetric (--harmo-toast-duration).
-pub const MOTION_TOAST: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.40, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 0.40, bounce: 0.0 }
+pub const MOTION_TOAST: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.40, bounce: 0.0 }
+    exit: motion.Spring { duration: 0.40, bounce: 0.0 }
 }
 
 /// Toast morph / expansion spring: 500ms subtle overshoot (--harmo-toast-duration-morph).
-pub const MOTION_TOAST_MORPH: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.50, bounce: 0.06 }
-    exit: ui.motion.Spring { duration: 0.40, bounce: 0.0 }
+pub const MOTION_TOAST_MORPH: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.50, bounce: 0.06 }
+    exit: motion.Spring { duration: 0.40, bounce: 0.0 }
 }

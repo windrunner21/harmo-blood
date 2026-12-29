@@ -111,7 +111,7 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             c.line(pt(4.4, 10.0, k), pt(15.6, 10.0, k), st)
         }
         .Search => {
-            c.arc(pt(8.8, 8.8, k), 5.3 * k, 0.0, ui.motion.TAU, st)
+            c.arc(pt(8.8, 8.8, k), 5.3 * k, 0.0, motion.TAU, st)
             c.line(pt(12.8, 12.8, k), pt(16.8, 16.8, k), st)
         }
         .ChevronsLeft => {
@@ -166,7 +166,7 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
         .StarFilled => {
             let bold_st = ui.canvas.StrokeStyle { width: sw * 1.45, ink, caps: ui.CAP_ROUND }
             stroke_star(mut c, k, bold_st)
-            c.arc(pt(10.0, 10.2, k), 2.1 * k, 0.0, ui.motion.TAU, bold_st)
+            c.arc(pt(10.0, 10.2, k), 2.1 * k, 0.0, motion.TAU, bold_st)
         }
         .Archive => {
             stroke_box(mut c, 2.6, 3.6, 17.4, 7.2, k, st)
@@ -176,7 +176,7 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             c.line(pt(8.0, 11.2, k), pt(12.0, 11.2, k), st)
         }
         .Clock => {
-            c.arc(pt(10.0, 10.0, k), 7.2 * k, 0.0, ui.motion.TAU, st)
+            c.arc(pt(10.0, 10.0, k), 7.2 * k, 0.0, motion.TAU, st)
             c.line(pt(10.0, 5.8, k), pt(10.0, 10.0, k), st)
             c.line(pt(10.0, 10.0, k), pt(13.2, 11.8, k), st)
         }
@@ -199,8 +199,8 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             c.line(pt(11.6, 8.8, k), pt(11.4, 13.6, k), st)
         }
         .Settings => {
-            c.arc(pt(10.0, 10.0, k), 2.8 * k, 0.0, ui.motion.TAU, st)
-            c.arc(pt(10.0, 10.0, k), 5.8 * k, 0.0, ui.motion.TAU, hst)
+            c.arc(pt(10.0, 10.0, k), 2.8 * k, 0.0, motion.TAU, st)
+            c.arc(pt(10.0, 10.0, k), 5.8 * k, 0.0, motion.TAU, hst)
             c.line(pt(10.0, 2.3, k), pt(10.0, 4.1, k), st)
             c.line(pt(10.0, 15.9, k), pt(10.0, 17.7, k), st)
             c.line(pt(2.3, 10.0, k), pt(4.1, 10.0, k), st)
@@ -225,12 +225,12 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             c.line(pt(8.8, 11.4, k), pt(8.2, 12.6, k), st)
         }
         .StatusSuccess => {
-            c.arc(pt(10.0, 10.0, k), 8.7 * k, 0.0, ui.motion.TAU, hst)
+            c.arc(pt(10.0, 10.0, k), 8.7 * k, 0.0, motion.TAU, hst)
             c.line(pt(6.5, 10.25, k), pt(8.75, 12.5, k), hst)
             c.line(pt(8.75, 12.5, k), pt(13.5, 7.75, k), hst)
         }
         .StatusError => {
-            c.arc(pt(10.0, 10.0, k), 8.7 * k, 0.0, ui.motion.TAU, hst)
+            c.arc(pt(10.0, 10.0, k), 8.7 * k, 0.0, motion.TAU, hst)
             c.line(pt(7.0, 7.0, k), pt(13.0, 13.0, k), hst)
             c.line(pt(13.0, 7.0, k), pt(7.0, 13.0, k), hst)
         }
@@ -245,7 +245,7 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
             c.line(pt(10.0, 14.1, k), pt(10.0, 14.14, k), dot_st)
         }
         .StatusInfo => {
-            c.arc(pt(10.0, 10.0, k), 8.7 * k, 0.0, ui.motion.TAU, hst)
+            c.arc(pt(10.0, 10.0, k), 8.7 * k, 0.0, motion.TAU, hst)
             c.line(pt(10.0, 6.7, k), pt(10.0, 6.74, k), dot_st)
             c.line(pt(10.0, 9.3, k), pt(10.0, 13.7, k), hst)
         }
