@@ -1,7 +1,7 @@
 /// Native GPU Relay API & Devtools client demo (Bruno/Postman-style) built with `harmo`.
 Package {
     name: "harmo.api"
-    version: "0.1.0"
+    version: "0.1.1"
     entry: "harmo.api.main"
     caps: []
     deps: [

@@ -5,12 +5,13 @@ All notable changes to `harmo-blood` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.1] - 2026-12-29
 
 ### Changed
-- Upgraded Blood toolchain to `0.0.26` (`motion` split from `ui.motion`, strict `test_deps` declarations, and user-cache workspace stores).
+- Upgraded Blood toolchain from `0.0.22` → `0.0.25` (#1, thanks `@Traves-Theberge`) → `0.0.26`: migrated springs and curves to the split `motion` package, added strict `test_deps` declarations, and moved to Blood `0.0.26`'s user-cache workspace store.
 - Removed `@inline` from `Tokens`-bearing closure wrappers in `pkg/harmo` for Blood `0.0.26` `[access] call_aliases` compatibility with zero public API changes.
 - Removed the Linux `scripts/blood-cc` wrapper now that Blood `0.0.26` emits `.blood.deplibs` via section attributes instead of inline assembly.
+- Updated `benchmarks/linear-vs-electron/bench.mjs` to stage the cold-start probe in a temporary workspace so `harmo.linear` remains a root entry package under Blood `0.0.26`.
 
 ## [0.1.0] - 2026-12-25
 

@@ -1,7 +1,7 @@
 /// Native GPU Superhuman-style keyboard-first mail client demo built with `harmo`.
 Package {
     name: "harmo.mail"
-    version: "0.1.0"
+    version: "0.1.1"
     entry: "harmo.mail.main"
     caps: []
     deps: [

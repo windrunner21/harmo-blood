@@ -1,7 +1,7 @@
 /// Native GPU Linear-style issue tracker demo built with `harmo`.
 Package {
     name: "harmo.linear"
-    version: "0.1.0"
+    version: "0.1.1"
     entry: "harmo.linear.main"
     caps: []
     deps: [

@@ -6,7 +6,7 @@ Ship Linear-, Mail-, and Postman-grade GPU desktop apps as **~1.6 MB native bina
 
 Every measure, radius, golden-ratio spacing step (`6, 10, 16, 26, 42 pt`), 120fps spring transition, analytic SDF vector icon, and WCAG AA OKLCH color token mirrors [`@harmo-ui/css`](https://github.com/windrunner21/harmo) 1-to-1, plus **Blood Edition** calibrated directly from Blood's official `ui.tokens` slate (`#0F1216` / `#15191E`) and crimson (`#C52B30` / `#E8605B`) palette.
 
-> **Status:** Early Preview (`v0.1.0`), pinned to Blood toolchain `0.0.26`.
+> **Status:** Early Preview (`v0.1.1`), pinned to Blood toolchain `0.0.26`.
 
 ## Three native desktop apps · 1.6 MB each
 
@@ -25,14 +25,11 @@ All three demos are built strictly over `pkg/harmo` (`caps: []`, zero `blood lin
 
 ### Use `harmo` in your Blood app
 
-Add `harmo` from GitHub to your `package.blood` (after tagging a release):
+Add `ui` and `harmo` to your Blood package:
 
 ```sh
-blood pkg add github:windrunner21/harmo-blood@v0.1.0 \
-  --path pkg/harmo \
-  --allow-ffi \
-  --allow-callback blood_ui_live_relayout_cb
-blood pkg lock
+blood pkg add ui --allow-ffi --allow-callback blood_ui_live_relayout_cb
+blood pkg add github:windrunner21/harmo-blood@v0.1.1 --path pkg/harmo
 ```
 
 Then build a native desktop view using `harmo` components and `harmo.Tokens`:
