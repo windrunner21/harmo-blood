@@ -11,9 +11,6 @@ cd "$root"
 target="${1:-all}"
 
 if [ "$(uname -s)" = "Linux" ]; then
-  if [ -z "${BLOOD_CC:-}" ]; then
-    export BLOOD_CC="$root/scripts/blood-cc"
-  fi
   has_wgpu=0
   has_hdr=0
   if [ -f /usr/include/webgpu/webgpu.h ] || [ -f /usr/local/include/webgpu/webgpu.h ]; then
@@ -38,9 +35,9 @@ fi
 
 run_blood() {
   if command -v blood >/dev/null 2>&1; then
-    blood --db "$root/.blood/db" "$@"
+    blood "$@"
   else
-    mise exec -- blood --db "$root/.blood/db" "$@"
+    mise exec -- blood "$@"
   fi
 }
 

@@ -85,7 +85,6 @@ priv fn field_err<Msg>(mut v: ui.View<Msg>, error: str, t: Tokens) {
 
 /// Harmo Field wrapper arranging a control's label, bordered optional chip, helper description
 /// (above the control), control slot, and validation error message (below, matching `field.scss`).
-@inline
 pub fn field<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -114,7 +113,6 @@ pub struct InputSpec {
 
 /// Harmo TextInput: native HarfBuzz/IME single-line field with Harmo control height,
 /// primary hover/focus border, invalid danger tint, disabled state, and zero per-frame clones.
-@inline
 pub fn text_input<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -199,7 +197,6 @@ pub struct TextAreaSpec {
 /// Multi-line Harmo text editor (`Vec<str>` / `[str]` lines): renders stacked borderless native
 /// HarfBuzz/IME lines inside one Harmo field shell (or frameless canvas) with `Enter` inserting
 /// a line via `on_enter(line_idx)`.
-@inline
 pub fn text_area<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -276,7 +273,6 @@ pub struct SearchSpec {
 /// Harmo Search field: secondary-surface input shell with transparent resting border,
 /// primary hover & focus outline, WCAG AA placeholder contrast, bare clear icon, and
 /// optional monospace `kbd` shortcut chip when empty (`search.scss`).
-@inline
 pub fn search_input<Msg>(
     mut v: ui.View<Msg>,
     key: str,

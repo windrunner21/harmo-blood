@@ -7,7 +7,6 @@ namespace harmo
 pub enum CardVariant { Tinted, Raised }
 
 /// Harmo Card: Tinted (secondary surface) or Raised (page surface + border + subtle shadow).
-@inline
 pub fn card<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -47,7 +46,6 @@ pub struct SectionSpec {
 
 /// Harmo Section (`section.scss`): 20 pt Bold title, 14 pt secondary description, right-aligned
 /// action slot, 1 pt bottom header divider, and 26 pt vertical rhythm before body content.
-@inline
 pub fn section<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -110,7 +108,6 @@ pub fn divider<Msg>(mut v: ui.View<Msg>, key: str, t: Tokens) {
 
 /// Harmo Stat Group (`stat.scss`): 24 pt-radius secondary tray holding crisp 8 pt-radius Stat tiles.
 /// Uses a consistent 1 pt border width across all modes so mode switching never shifts layout.
-@inline
 pub fn stat_group<Msg>(
     mut v: ui.View<Msg>,
     key: str,

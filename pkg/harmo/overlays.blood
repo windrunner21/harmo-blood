@@ -15,7 +15,6 @@ pub struct DialogSpec {
 /// Harmo Modal Dialog (`dialog.scss`): dimmed backdrop, Escape & outside-click close,
 /// responsive `max_width`, 200ms enter / 150ms exit, and automatic subtree disable during exit
 /// so double-clicks cannot fire while closing.
-@inline
 pub fn dialog<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -158,7 +157,6 @@ priv fn drawer_head<Msg>(mut v: ui.View<Msg>, title: str, t: Tokens, move on_clo
 /// Harmo Right Drawer (`drawer.scss`) with a scrollable body and a pinned full-bleed footer slot:
 /// slides in from the right edge in 300ms and slides back off-screen in 150ms, clamps width on
 /// narrow windows, and disables its entire subtree while exiting.
-@inline
 pub fn drawer_with_footer<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -275,7 +273,6 @@ pub fn drawer_with_footer<Msg: std.Clone>(
 }
 
 /// Harmo Right Drawer (`drawer.scss`) with a scrollable body and no footer bar.
-@inline
 pub fn drawer<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,

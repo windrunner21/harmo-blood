@@ -24,9 +24,9 @@ jobs:
           sudo ln -sf /usr/bin/clang-19 /usr/local/bin/clang
           echo "CC=clang-19" >> "$GITHUB_ENV"
 
-      - name: Install Blood 0.0.25
+      - name: Install Blood 0.0.26
         run: |
-          curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o /tmp/blood.tar.gz
+          curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz -o /tmp/blood.tar.gz
           mkdir -p "$HOME/.local/blood"
           tar -xzf /tmp/blood.tar.gz -C "$HOME/.local/blood"
           echo "$HOME/.local/blood" >> "$GITHUB_PATH"

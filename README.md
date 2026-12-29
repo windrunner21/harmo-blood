@@ -6,7 +6,7 @@ Ship Linear-, Mail-, and Postman-grade GPU desktop apps as **~1.6 MB native bina
 
 Every measure, radius, golden-ratio spacing step (`6, 10, 16, 26, 42 pt`), 120fps spring transition, analytic SDF vector icon, and WCAG AA OKLCH color token mirrors [`@harmo-ui/css`](https://github.com/windrunner21/harmo) 1-to-1, plus **Blood Edition** calibrated directly from Blood's official `ui.tokens` slate (`#0F1216` / `#15191E`) and crimson (`#C52B30` / `#E8605B`) palette.
 
-> **Status:** Early Preview (`v0.1.0`), pinned to Blood toolchain `0.0.25`.
+> **Status:** Early Preview (`v0.1.0`), pinned to Blood toolchain `0.0.26`.
 
 ## Three native desktop apps · 1.6 MB each
 
@@ -112,9 +112,9 @@ pub fn main() -> u8 {
 ```
 
 **Linux prerequisites:**
-- **Toolchain:** Clang 19+ (for `#embed` in Blood's `ui` package). On Blood `0.0.22`, `./scripts/check.sh` and `./scripts/build-native.sh` automatically set `BLOOD_CC=./scripts/blood-cc` to allow Blood's own `ui_linux.h` `.deplibs` directive.
+- **Toolchain:** Clang 19+ (for `#embed` in Blood's `ui` package).
 - **GPU runtime:** `wgpu-native v29` in `/usr` (e.g. `wgpu-native` from AUR / `omarchy pkg aur add wgpu-native` on Arch/Omarchy) or `/usr/local/{include/webgpu,lib}`, plus system `wayland-client`, `xkbcommon`, `xcb`, `harfbuzz`, `freetype`, and `fontconfig` dev packages. Headless tests and compilation run without `wgpu-native`.
-- **Display backend note:** Blood `0.0.22` runs natively on Wayland (full pointer cursor shapes and IME) with X11 fallback (where `harmo.run_with` automatically backs off cursor FFI calls). On macOS (Metal) and Windows (D3D12), no extra runtime libraries are required.
+- **Display backend note:** Blood `0.0.26` runs natively on Wayland (full pointer cursor shapes and IME) with X11 fallback (where `harmo.run_with` automatically backs off cursor FFI calls). On macOS (Metal) and Windows (D3D12), no extra runtime libraries are required.
 
 **Shared keyboard shortcuts (`Ctrl` on Linux/Windows, `Cmd` on macOS):**
 - `Ctrl/Cmd + T` — cycle `Light` → `Dark` → `Blood` mode; `Ctrl/Cmd + Shift + T` — cycle accent (also configurable in each app's **Settings → Appearance**)
@@ -153,8 +153,8 @@ bun scripts/generate-tokens.ts --brand "#0f75b6"
 ## Project layout
 
 ```text
-workspace.blood              Blood workspace (toolchain 0.0.25, pkg/harmo + 3 desktop demos)
-package.lock                 BLAKE3-verified Blood 0.0.25 dependencies (zero vendored SDK code)
+workspace.blood              Blood workspace (toolchain 0.0.26, pkg/harmo + 3 desktop demos)
+package.lock                 BLAKE3-verified Blood 0.0.26 dependencies (zero vendored SDK code)
 pkg/harmo/                   Pure reusable UI library (`name: "harmo"`, `caps: []`)
   package.blood              Library manifest + test batch
   tokens.blood               Generated WCAG AA OKLCH tokens + official Blood `ui.tokens` mode
@@ -175,7 +175,7 @@ examples/
   mail/                      Superhuman-style keyboard-first Mail client (Light mode default)
   api/                       Relay Bruno/Postman-style API & Devtools client (Dark mode default)
 assets/                      Native Vulkan release screenshots (`linear-blood`, `mail-light`, `relay-dark`)
-scripts/                     check.sh, build-native.sh, run-native.sh, blood-cc, generate-tokens.ts
+scripts/                     check.sh, build-native.sh, run-native.sh, generate-tokens.ts
 CHANGELOG.md                 Release notes
 ```
 

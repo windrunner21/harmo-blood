@@ -8,7 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- Blood toolchain `0.0.25`. Springs and curves come from its `motion` package, which was `ui.motion`.
+- Upgraded Blood toolchain to `0.0.26` (`motion` split from `ui.motion`, strict `test_deps` declarations, and user-cache workspace stores).
+- Removed `@inline` from `Tokens`-bearing closure wrappers in `pkg/harmo` for Blood `0.0.26` `[access] call_aliases` compatibility with zero public API changes.
+- Removed the Linux `scripts/blood-cc` wrapper now that Blood `0.0.26` emits `.blood.deplibs` via section attributes instead of inline assembly.
 
 ## [0.1.0] - 2026-12-25
 

@@ -7,8 +7,9 @@
 //   2. Cold start to first presented frame (ms)
 //   3. Idle resident memory (total process-tree VmRSS, MB) & OS process count after 3s
 
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const benchDir = import.meta.dir;
@@ -163,11 +164,88 @@ async function measureIdleRss(cmd, args, envExtra = {}) {
 // 1. Ensure both native release binaries exist
 console.log("==> Building Harmo Linear native release binary + first-frame probe...");
 execSync(`${repoRoot}/scripts/build-native.sh linear`, { stdio: "inherit" });
-const bloodCc = process.env.BLOOD_CC || join(repoRoot, "scripts/blood-cc");
-execSync(
-  `BLOOD_CC=${bloodCc} blood --db ${repoRoot}/.blood/db build --release harmo.linear.probe.main -o ${nativeProbe}`,
-  { cwd: repoRoot, stdio: "inherit" },
-);
+// Blood 0.0.26 treats a workspace package depended on by another package as non-root,
+// so build the probe in a staged temp workspace with `harmo.linear` exposed as a library.
+const stageDir = mkdtempSync(join(tmpdir(), "harmo-linear-probe-"));
+try {
+  cpSync(join(repoRoot, "package.lock"), join(stageDir, "package.lock"));
+  cpSync(join(repoRoot, "pkg/harmo"), join(stageDir, "pkg/harmo"), { recursive: true });
+  mkdirSync(join(stageDir, "linear"), { recursive: true });
+  cpSync(join(repoRoot, "examples/linear/app.blood"), join(stageDir, "linear/app.blood"));
+  writeFileSync(
+    join(stageDir, "linear/package.blood"),
+    `Package {
+    name: "harmo.linear"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep { name: "motion", source: .Blood }
+        Dep { name: "harmo" }
+    ]
+    batches: [
+        Batch {
+            name: "harmo.linear"
+            marks: [.Leaf]
+            include: ["linear/app.blood"]
+        }
+    ]
+}
+`,
+  );
+  mkdirSync(join(stageDir, "probe"), { recursive: true });
+  cpSync(join(benchDir, "probe/main.blood"), join(stageDir, "probe/main.blood"));
+  writeFileSync(
+    join(stageDir, "probe/package.blood"),
+    `Package {
+    name: "harmo.linear.probe"
+    version: "0.1.0"
+    entry: "harmo.linear.probe.main"
+    caps: []
+    deps: [
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep { name: "harmo" }
+        Dep { name: "harmo.linear" }
+    ]
+    batches: [
+        Batch {
+            name: "harmo.linear.probe"
+            marks: [.Leaf]
+            include: ["probe/main.blood"]
+        }
+    ]
+}
+`,
+  );
+  writeFileSync(
+    join(stageDir, "workspace.blood"),
+    `Workspace {
+    toolchain: "0.0.26"
+    members: [
+        "pkg/harmo"
+        "linear"
+        "probe"
+    ]
+}
+`,
+  );
+  execSync(`blood build --release harmo.linear.probe.main -o ${nativeProbe}`, {
+    cwd: stageDir,
+    stdio: "inherit",
+  });
+} finally {
+  rmSync(stageDir, { recursive: true, force: true });
+}
 
 if (!existsSync(electronBin)) {
   throw new Error("Electron not installed. Run `bun install` in benchmarks/linear-vs-electron first.");

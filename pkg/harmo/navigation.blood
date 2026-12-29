@@ -268,7 +268,6 @@ pub struct SidebarSpec {
 
 /// Collapsible desktop Harmo Sidebar rail (`sidebar.scss`: 240 pt expanded, 60 pt collapsed,
 /// 200ms spring width, page surface `bg` + 1 pt right border, zero-allocation spring key).
-@inline
 pub fn sidebar<Msg>(
     mut v: ui.View<Msg>,
     key: str,

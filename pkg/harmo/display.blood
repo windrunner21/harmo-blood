@@ -325,7 +325,6 @@ pub struct TableRowSpec {
 }
 
 /// Harmo Table data row (`table.scss`): `xy(16, 12)` padding aligned on `cols` grid tracks.
-@inline
 pub fn table_row<Msg>(
     mut v: ui.View<Msg>,
     key: str,

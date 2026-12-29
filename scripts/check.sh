@@ -5,15 +5,11 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-if [ "$(uname -s)" = "Linux" ] && [ -z "${BLOOD_CC:-}" ]; then
-  export BLOOD_CC="$root/scripts/blood-cc"
-fi
-
 run_blood() {
   if command -v blood >/dev/null 2>&1; then
-    blood --db "$root/.blood/db" "$@"
+    blood "$@"
   else
-    mise exec -- blood --db "$root/.blood/db" "$@"
+    mise exec -- blood "$@"
   fi
 }
 
