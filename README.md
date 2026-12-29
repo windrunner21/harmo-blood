@@ -29,7 +29,7 @@ Add `ui` and `harmo` to your Blood package:
 
 ```sh
 blood pkg add ui --allow-ffi --allow-callback blood_ui_live_relayout_cb
-blood pkg add github:windrunner21/harmo-blood@v0.1.1 --path pkg/harmo
+blood pkg add github:windrunner21/harmo-blood@v0.1.1 --path pkg/harmo --allow-ffi
 ```
 
 Then build a native desktop view using `harmo` components and `harmo.Tokens`:
