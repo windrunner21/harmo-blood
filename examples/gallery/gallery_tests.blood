@@ -1,0 +1,55 @@
+// Strict layout-lint tests for the Harmo v0.2.0 interactive gallery across all modes and anchored overlays.
+namespace harmo.gallery
+
+test "gallery passes strict layout lint across Light, Dark, Blood, anchored Select, Menu, Popover, Tooltip, and Command Palette" {
+    let sample_anchor = ui.Rect { x: 42.0, y: 260.0, w: 460.0, h: 34.0 }
+    let btn_anchor = ui.Rect { x: 42.0, y: 410.0, w: 120.0, h: 34.0 }
+    let tip_anchor = ui.Rect { x: 42.0, y: 540.0, w: 140.0, h: 29.0 }
+
+    for m in harmo.ALL_MODES {
+        let win_theme: ui.tokens.Theme = if m.is_dark() { .Dark } else { .Light }
+        let sh = ui.Window.headless(win_theme)
+        let scene = ui.Scene.open<Msg>(256u64, 1160.0, 780.0)
+
+        // Anchored Select popup + floating Tooltip
+        let s1 = Model {
+            mode: m
+            select_open: true
+            select_anchor: .Some(sample_anchor)
+            active_tip: .Default
+            tip_anchor: .Some(tip_anchor)
+        }
+        let _ = scene.step_with(s1, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+        scene.input_with(mut s1, .Tick { now_ns: 600_000_000u64 }, draw, on)
+        let _ = scene.step_with(s1, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+        let f1 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+        assert f1.len() == 0u64
+
+        // Raycast-style Command Palette
+        let s2 = Model { mode: m, palette_open: true }
+        scene.invalidate()
+        let _ = scene.step_with(s2, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+        let f2 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+        assert f2.len() == 0u64
+
+        // Anchored Dropdown Menu directly under trigger
+        let s3 = Model { mode: m, menu_open: true, menu_anchor: .Some(btn_anchor) }
+        scene.invalidate()
+        let _ = scene.step_with(s3, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+        scene.input_with(mut s3, .Tick { now_ns: 1_200_000_000u64 }, draw, on)
+        let _ = scene.step_with(s3, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+        let f3 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+        let rep3 = "f3=${f3.len()}"
+        for i in 0..f3.len() { rep3 = "${rep3} | ${f3[i].node}: ${f3[i].rule}: ${f3[i].detail}" }
+        assert rep3 == "f3=0"
+
+        // Anchored Popover + custom brand hex
+        let s4 = Model { mode: m, popover_open: true, popover_anchor: .Some(btn_anchor), brand_hex: "#0f75b6" }
+        scene.invalidate()
+        let _ = scene.step_with(s4, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+        scene.input_with(mut s4, .Tick { now_ns: 1_800_000_000u64 }, draw, on)
+        let _ = scene.step_with(s4, mut sh, ui.OutlineText { advance: 7.5 }, draw)
+        let f4 = ui.lint_layout_frame(scene, sh.core.fb, ui.LayoutLintConfig.strict())
+        assert f4.len() == 0u64
+    }
+}

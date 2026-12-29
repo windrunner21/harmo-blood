@@ -15,6 +15,9 @@ pub enum Icon {
     ChevronDown
     ChevronUp
     ChevronRight
+    ArrowUp
+    ArrowDown
+    Return
     ChevronsLeft
     ChevronsRight
     Grid
@@ -128,6 +131,22 @@ priv fn paint_icon(mut c: ui.canvas.Ctx, kind: Icon, size: f32, ink: ui.Color) {
         .ChevronRight => {
             c.line(pt(7.75, 5.5, k), pt(12.25, 10.0, k), st)
             c.line(pt(12.25, 10.0, k), pt(7.75, 14.5, k), st)
+        }
+        .ArrowUp => {
+            c.line(pt(10.0, 15.6, k), pt(10.0, 4.4, k), st)
+            c.line(pt(5.8, 8.6, k), pt(10.0, 4.4, k), st)
+            c.line(pt(14.2, 8.6, k), pt(10.0, 4.4, k), st)
+        }
+        .ArrowDown => {
+            c.line(pt(10.0, 4.4, k), pt(10.0, 15.6, k), st)
+            c.line(pt(5.8, 11.4, k), pt(10.0, 15.6, k), st)
+            c.line(pt(14.2, 11.4, k), pt(10.0, 15.6, k), st)
+        }
+        .Return => {
+            c.line(pt(15.6, 5.2, k), pt(15.6, 11.6, k), st)
+            c.line(pt(15.6, 11.6, k), pt(4.8, 11.6, k), st)
+            c.line(pt(8.4, 8.0, k), pt(4.8, 11.6, k), st)
+            c.line(pt(8.4, 15.2, k), pt(4.8, 11.6, k), st)
         }
         .ChevronsLeft => {
             c.line(pt(9.6, 5.4, k), pt(5.0, 10.0, k), st)
@@ -289,6 +308,39 @@ pub fn icon_styled<Msg>(
     let sz: f32 = if size > 0.0 { size } else { 20.0 }
     v.canvas_static_styled(key, ui.Size { w: sz, h: sz }, style) { mut c =>
         paint_icon(mut c, kind, sz, ink)
+    }
+    v.decorative()
+}
+
+/// Morphing Harmo Expand Chevron (`expand-chevron.scss`): folds smoothly from +40 deg (down)
+/// to -40 deg (up) with Harmo's exact vertical optical tip shift (3.57 -> -1.57) over
+/// 200ms open / 150ms close (`MOTION_NORMAL`). Used by `accordion_item` and `select_trigger`.
+pub fn expand_chevron<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    expanded: bool,
+    size: f32,
+    ink: ui.Color,
+) {
+    let sz: f32 = if size > 0.0 { size } else { 16.0 }
+    let p = ui.clamp01(v.spring(key, if expanded { 1.0 } else { 0.0 }, MOTION_NORMAL))
+    // Angle rotates +40 deg (pointing down) through 0 deg (flat) to -40 deg (pointing up).
+    let rad = (40.0 * (1.0 - 2.0 * p)).to_f64() * 3.14159265358979323846 / 180.0
+    let dx = (5.8 * std.f64.cos(rad)).to_f32()
+    let dy_arm = (5.8 * std.f64.sin(rad)).to_f32()
+    let tip_shift: f32 = 2.6 * (1.0 - p) - 1.8 * p
+    let k: f32 = sz / 16.0
+    let sw: f32 = if 1.75 * k < 1.35 { 1.35 } else { 1.75 * k }
+    let st = ui.canvas.StrokeStyle { width: sw, ink, caps: ui.CAP_ROUND }
+    let cx = 8.0 * k
+    let cy = (8.0 + tip_shift) * k
+    let tip = ui.canvas.Pt.new(cx, cy)
+    let left = ui.canvas.Pt.new(cx - dx * k, cy - dy_arm * k)
+    let right = ui.canvas.Pt.new(cx + dx * k, cy - dy_arm * k)
+
+    v.canvas_static(key, ui.Size { w: sz, h: sz }) { mut c =>
+        c.line(left, tip, st)
+        c.line(tip, right, st)
     }
     v.decorative()
 }

@@ -120,7 +120,7 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           stage="release-stage/harmo-blood-${tag}-${{ matrix.target }}"
           mkdir -p "$stage" release-artifacts
-          for app in starter linear mail api; do
+          for app in starter gallery linear mail api; do
             cp "dist/harmo-${app}${{ matrix.ext }}" "$stage/"
             if [ "${{ runner.os }}" = "Linux" ]; then
               patchelf --set-rpath '$ORIGIN' "$stage/harmo-${app}"

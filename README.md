@@ -99,7 +99,8 @@ Prebuilt binaries for **Linux (x86_64)**, **macOS (arm64 / Metal)**, and **Windo
 
 | Demo | Command | Highlights |
 | --- | --- | --- |
-| **Starter** (Minimal Template) | `./scripts/run-native.sh starter` | Copyable ~150-line starter · sidebar, form, custom brand hex input (`Tokens.from_brand_hex`), dialog, and stacked toasts |
+| **Starter** (Minimal Template) | `./scripts/run-native.sh starter` | Copyable ~150-line starter · sidebar, form, live custom brand hex (`Tokens.from_brand_hex`), dialog, and stacked toasts |
+| **Gallery** (Component Showcase) | `./scripts/run-native.sh gallery` | Interactive kitchen sink · anchored Select, DropdownMenu, Popover, floating hover Tooltips, Raycast-style `Ctrl+K` Command Palette, 120fps GPU Spinners, Skeletons, animated Accordion, and live OKLCH brand hex presets |
 | **Linear** (Issue Tracker) | `./scripts/run-native.sh linear` | Blood Edition default · 220pt calm sidebar, single 44pt view header, full-bleed grouped status list (`In Progress`/`In Review`/`Todo`/collapsible `Done`) with SDF status rings & 3-bar priority glyphs, inline full-pane Issue Detail with instant click-to-expand property rail, New Issue Drawer, clickable Inbox & clean 72pt Cycle header |
 | **Mail** (Superhuman-style) | `./scripts/run-native.sh mail` | Light mode default · Full-bleed 3-pane layout: 56pt icon rail, 336pt Split Inbox (`Primary`/`Updates`/`Newsletters`) with uniform 84pt `text_fit` rows, airy 640pt reader (`ui.FACE_USER` reading font), click-to-expand multi-line Quick Reply & in-pane Compose |
 | **Relay** (API & Devtools) | `./scripts/run-native.sh api` | Dark mode default · Full-width 54pt unified URL bar (`[ Method \| URL \| Send ]`), 248pt colored method tree (`Requests`/`History`), equal split Request\|Response panes with live query-param URL builder, real `401 Unauthorized` auth toggle, aligned 34pt header & response metadata strips, line-numbered syntax-colored JSON, Environments Drawer & 28pt devtools footer |
@@ -107,8 +108,9 @@ Prebuilt binaries for **Linux (x86_64)**, **macOS (arm64 / Metal)**, and **Windo
 ```sh
 ./scripts/check.sh                # blood check + blood lint (0 findings) + strict layout-lint tests
 ./scripts/smoke-consumer.sh       # external `blood pkg add` smoke test (pure harmo + harmo.app)
-./scripts/build-native.sh all     # compiles dist/harmo-{starter,linear,mail,api} (~1.6 MB native binaries)
+./scripts/build-native.sh all     # compiles dist/harmo-{starter,gallery,linear,mail,api} (~1.6 MB native binaries)
 ./scripts/run-native.sh starter   # launches the minimal starter template
+./scripts/run-native.sh gallery   # launches the interactive component gallery
 ./scripts/run-native.sh linear    # incrementally builds and launches the Linear demo (default)
 ./scripts/run-native.sh mail      # launches the Superhuman-style Mail client demo
 ./scripts/run-native.sh api       # launches the Relay API & Devtools client demo
@@ -133,16 +135,16 @@ Prebuilt binaries for **Linux (x86_64)**, **macOS (arm64 / Metal)**, and **Windo
 | `tokens.blood` | `Mode` (`Light`, `Dark`, `Blood`), `Accent` (8 WCAG AA OKLCH accents), `Tokens.resolve`, `Tokens.blood`, `accent_avatar_colors`, golden-ratio spacing, typography & opacity constants |
 | `brand.blood` | Pure-Blood runtime custom brand OKLCH palette engine (`Tokens.from_brand`, `Tokens.from_brand_hex`, `parse_hex_rgb`) matching `npx harmo-ui theme` bit-for-bit |
 | `motion.blood` | Harmo-exact motion tokens (`MOTION_FASTER` 100ms, `MOTION_FAST` 150ms, `MOTION_NORMAL` 200/150ms, `MOTION_SWITCH` 200ms, `MOTION_TABS` 200ms, `MOTION_SIDEBAR` 200ms, `MOTION_DIALOG` 200/150ms, `MOTION_DRAWER` 300/150ms, `MOTION_TOAST` 400ms, `MOTION_TOAST_MORPH` 500ms) |
-| `icons.blood` | 27 crisp 20×20 GPU vector SDF stroke icons (`Close`, `Check`, `Minus`, `Plus`, `Search`, `ChevronDown/Up/Right`, `ChevronsLeft/Right`, `Grid`, `Inbox`, `Layers`, `Bell`, `Star`, `StarFilled`, `Archive`, `Clock`, `Send`, `Trash`, `Settings`, `Terminal`, `Compose`, `StatusSuccess/Error/Warning/Info`), `icon`, `icon_styled` |
-| `actions.blood` | `button` (`Primary`/`Secondary`/`Tertiary`, `Default`/`Small`/`XSmall`, `destructive`, `disabled`, `fill`, `filled_hover`), `icon_button` (`bare`, `disabled`), `close_button` |
+| `icons.blood` | 30 crisp 20×20 GPU vector SDF stroke icons (`Close`, `Check`, `Minus`, `Plus`, `Search`, `ChevronDown/Up/Right`, `ArrowUp/Down`, `Return`, `ChevronsLeft/Right`, `Grid`, `Inbox`, `Layers`, `Bell`, `Star`, `StarFilled`, `Archive`, `Clock`, `Send`, `Trash`, `Settings`, `Terminal`, `Compose`, `StatusSuccess/Error/Warning/Info`), `icon`, `icon_styled`, plus morphing `expand_chevron` |
+| `actions.blood` | `button`, `anchor_button`, `menu_button` (with morphing chevron), `icon_button`, `close_button` |
 | `inputs.blood` | `field`, `text_input`, `text_area` (multi-line), `search_input`, `checkbox` (`Unchecked`/`Checked`/`Indeterminate`), `radio_row`, `radio_group`, `switch`, `setting_switch` |
 | `navigation.blood` | `tabs`, `segmented` (1:1 Harmo bordered options), `segmented_sliding` (120fps sliding pill), `sidebar`, `sidebar_section_label`, `sidebar_item` |
 | `surfaces.blood` | `card` (`Tinted`/`Raised`), `section`, `divider`, `stat_group`, `stat_tile`, `empty_state`, `empty_state_with_action` |
-| `display.blood` | `status`, `status_color`, `tag`, `badge`, `kbd`, `avatar`, `table_header`, `table_row`, `table_cell`, `text_fit` |
+| `display.blood` | `status`, `status_color`, `tag`, `badge`, `kbd`, `kbd_icon`, `avatar`, `table_header`, `table_row`, `table_cell`, `text_fit` |
 | `feedback.blood` | `meter` (1:1 Harmo discrete segmented meter), `meter_bar` (120fps continuous spring bar), `banner`, `banner_with_action`, `toaster` (Sonner-style stacked deck with hover fan-out & auto-dismiss pause) |
-| `loading.blood` | `spinner` (120fps GPU `Drift.Spin`, zero CPU draw rebuilds), `skeleton`, `skeleton_circle`, `skeleton_lines`, `accordion_item` |
+| `loading.blood` | `spinner` (120fps GPU `Drift.Spin`, zero CPU draw rebuilds), `skeleton`, `skeleton_circle`, `skeleton_lines`, `accordion_item` (animated height + morphing `expand_chevron`) |
 | `overlays.blood` | `DialogSpec`, `dialog` (200ms enter / 150ms exit), `DrawerSpec`, `drawer`, `drawer_with_footer` (300ms right-edge slide-in / 150ms slide-out, scrollable body) |
-| `menus.blood` | `popover`, `select`, `dropdown_menu` (`MenuItem.{Action, GroupLabel, Separator}`), `tooltip` (`Default`/`Hint`), `command_trigger`, `command_palette` (Cmd+K search, arrow nav, Enter run, Escape close) |
+| `menus.blood` | Anchored `popover`, zero-layout-shift `select_trigger` + `select_popup`, anchored `dropdown_menu`, `tooltip_trigger` + floating `tooltip` (`Default`/`Hint`), `command_trigger`, Raycast-grade `command_palette` (Cmd+K search, arrow nav, Enter run, Escape close) |
 | `controls.blood` | `accent_swatches`, `mode_picker` |
 | `pkg/harmo.app` | `harmo.app.RunOptions` (incl. `reading_font`), `harmo.app.run_with` (live Light/Dark chrome sync, min size, cursor sync + X11 backoff), `harmo.app.run` |
 
@@ -169,7 +171,7 @@ let maybe_t = harmo.Tokens.from_brand_hex(s.mode, "#0f75b6")
 ## Project layout
 
 ```text
-workspace.blood              Blood workspace (toolchain 0.0.26, pkg/harmo + pkg/harmo.app + 4 apps)
+workspace.blood              Blood workspace (toolchain 0.0.26, pkg/harmo + pkg/harmo.app + 5 apps)
 package.lock                 BLAKE3-verified Blood 0.0.26 dependencies (zero vendored SDK code)
 AGENTS.md                    Workspace conventions & verification gates for developers and AI agents
 pkg/harmo/                   Pure reusable UI library (`name: "harmo"`, `caps: []`, zero FFI wrappers)
@@ -178,21 +180,22 @@ pkg/harmo/                   Pure reusable UI library (`name: "harmo"`, `caps: [
   tokens.blood               Generated WCAG AA OKLCH tokens + official Blood `ui.tokens` mode
   brand.blood                Pure-Blood runtime custom brand OKLCH engine (`Tokens.from_brand`)
   motion.blood               Harmo-exact 100/150/200/300/400ms zero-overshoot motion tokens
-  icons.blood                27 GPU vector SDF stroke icons (`v.canvas_static`)
-  actions.blood              Button, IconButton, CloseButton
+  icons.blood                30 GPU vector SDF stroke icons + morphing `expand_chevron`
+  actions.blood              Button, AnchorButton, MenuButton, IconButton, CloseButton
   inputs.blood               Field, TextInput, TextArea, SearchInput, Checkbox, Radio, Switch, SettingSwitch
   navigation.blood           Tabs, Segmented, SegmentedSliding, collapsible Sidebar
   surfaces.blood             Card, Section, Divider, StatGroup/StatTile, EmptyState
-  display.blood              Status, Tag, Badge, Kbd, Avatar, Table, TableCell, text_fit
+  display.blood              Status, Tag, Badge, Kbd, KbdIcon, Avatar, Table, TableCell, text_fit
   feedback.blood             Meter, MeterBar, Banner, Sonner-style stacked Toaster
-  loading.blood              GPU Drift.Spin Spinner, Skeleton, Accordion
+  loading.blood              GPU Drift.Spin Spinner, Skeleton, animated Accordion
   overlays.blood             Dialog, Drawer, DrawerWithFooter
-  menus.blood                Popover, Select, DropdownMenu, Tooltip, CommandPalette (Cmd+K)
+  menus.blood                Anchored Popover, Select, DropdownMenu, Tooltip, Raycast-style CommandPalette
   controls.blood             Accent swatches, Mode picker
   components_tests.blood     WCAG AA, OKLCH parity, animation, keyboard & strict layout-lint tests
 pkg/harmo.app/               Native desktop `WindowHost` runner (`name: "harmo.app"`, `run_with` / `run`)
 examples/
   starter/                   Minimal ~150-line copyable starter app (brand hex + dialog + toast)
+  gallery/                   Interactive v0.2.0 component gallery & OKLCH brand playground
   linear/                    Linear-style native Issue Tracker (Blood Edition default)
   mail/                      Superhuman-style keyboard-first Mail client (Light mode default)
   api/                       Relay Bruno/Postman-style API & Devtools client (Dark mode default)

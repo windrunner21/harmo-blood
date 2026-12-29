@@ -16,8 +16,8 @@ run_blood() {
 echo "==> blood check"
 run_blood check
 
-echo "==> blood lint (pkg/harmo, pkg/harmo.app, examples/{starter,linear,mail,api})"
-run_blood lint pkg/harmo pkg/harmo.app examples/starter examples/linear examples/mail examples/api
+echo "==> blood lint (pkg/harmo, pkg/harmo.app, examples/{starter,gallery,linear,mail,api})"
+run_blood lint pkg/harmo pkg/harmo.app examples/starter examples/gallery examples/linear examples/mail examples/api
 
 echo "==> blood test"
 run_blood test

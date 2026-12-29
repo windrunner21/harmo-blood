@@ -187,6 +187,30 @@ pub fn kbd<Msg>(mut v: ui.View<Msg>, key: str, keys: str, t: Tokens) {
     )
 }
 
+/// Harmo icon keycap (`kbd.scss`): crisp GPU vector SDF icon inside a matching `kbd` frame
+/// (avoids missing Unicode arrow/return glyphs across OS fonts).
+pub fn kbd_icon<Msg>(mut v: ui.View<Msg>, key: str, glyph: Icon, t: Tokens) {
+    v.row(
+        key,
+        ui.Box {
+            w: .Fixed { pt: 22.0 }
+            h: .Fixed { pt: 20.0 }
+            align: .Center
+            justify: .Center
+            style: v.style(ui.Style {
+                bg: .Some(t.bg)
+                border_w: 1.0
+                border: .Some(t.border)
+                radius: RADIUS_SM
+            })
+        },
+        |mut v| {
+            v.decorative()
+            icon(mut v, "ic", glyph, 13.0, t.text_secondary)
+        },
+    )
+}
+
 /// Configuration for `harmo.avatar`.
 pub struct AvatarSpec {
     pub initials: str

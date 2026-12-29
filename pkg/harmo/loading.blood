@@ -116,11 +116,14 @@ pub struct AccordionSpec {
     pub size: AccordionSize = .Default
     /// When true, renders a 1 pt hairline divider above the item (for stacked accordion lists).
     pub top_divider: bool = false
+    /// Estimated expanded body height in points used for smooth height growth/shrink while
+    /// animating (once settled open, the body hugs its exact natural height unconstrained).
+    pub animate_height: f32 = 96.0
 }
 
-/// Harmo Accordion disclosure item (`accordion.scss`): calm full-width header button with
-/// trailing expand chevron (`ChevronUp` / `ChevronDown`), `ui.EXPANDED` accessibility flag,
-/// and padded collapsible body when `spec.expanded` is true.
+/// Harmo Accordion disclosure item (`accordion.scss` & `_details.scss`): calm full-width
+/// header button with Harmo's morphing `expand_chevron` (+40 deg -> -40 deg), `ui.EXPANDED`
+/// accessibility flag, and 200ms open / 150ms close height + opacity reveal.
 pub fn accordion_item<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -130,9 +133,12 @@ pub fn accordion_item<Msg>(
     body: |mut ui.View<Msg>| -> (),
 ) {
     let (title_pt, pad_y, gap_x, body_pad_b): (f32, f32, f32, f32) = match spec.size {
-        .Default => (FONT_BASE, SPACE_SM, SPACE_SM, SPACE_SM)
-        .Small => (FONT_SM, 8.0, SPACE_XS, 8.0)
+        .Default => (FONT_MD, 12.0, SPACE_SM, 14.0)
+        .Small => (FONT_SM, 8.0, SPACE_XS, 10.0)
     }
+    let open_p = ui.clamp01(v.spring(key, if spec.expanded { 1.0 } else { 0.0 }, MOTION_NORMAL))
+    let anim_h: f32 = if spec.animate_height > 0.0 { spec.animate_height } else { 96.0 }
+
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 }, |mut v| {
         if spec.top_divider {
             divider(mut v, "rule", t)
@@ -147,10 +153,8 @@ pub fn accordion_item<Msg>(
                 align: .Center
                 style: v.style(ui.Style {
                     bg: .Some(ui.Color.clear())
-                    hover_bg: .Some(t.bg_hover)
-                    pressed_bg: .Some(t.bg_active)
                     radius: RADIUS_SM
-                    pad: ui.Insets.xy(4.0, pad_y)
+                    pad: ui.Insets.xy(0.0, pad_y)
                     focus_for: head_id
                 })
             },
@@ -167,30 +171,37 @@ pub fn accordion_item<Msg>(
                         color: .Some(t.text)
                     }),
                 )
-                icon(
-                    mut v,
-                    "chev",
-                    if spec.expanded { .ChevronUp } else { .ChevronDown },
-                    18.0,
-                    t.text_secondary,
-                )
+                expand_chevron(mut v, "chev", spec.expanded, 16.0, t.text_secondary)
             },
         )
-        if spec.expanded {
-            v.col(
-                "body",
+        if spec.expanded || open_p > 0.005 {
+            let settling = open_p < 0.995
+            let body_box = if settling {
+                ui.Box {
+                    w: .Fill
+                    h: .Hug
+                    max_h: ui.nonneg_f32(anim_h * open_p)
+                    gap: SPACE_XS
+                    style: v.style(ui.Style {
+                        pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: body_pad_b * open_p }
+                        opacity: open_p
+                        clip_children: true
+                    })
+                }
+            } else {
                 ui.Box {
                     w: .Fill
                     h: .Hug
                     gap: SPACE_XS
                     style: v.style(ui.Style {
-                        pad: ui.Insets { left: 4.0, top: 2.0, right: 4.0, bottom: body_pad_b }
+                        pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: body_pad_b }
                     })
-                },
-                |mut v| {
-                    body(mut v)
-                },
-            )
+                }
+            }
+            v.col("body", body_box, |mut v| {
+                if !spec.expanded { v.describe(ui.DISABLED, "") }
+                body(mut v)
+            })
         }
     })
 }

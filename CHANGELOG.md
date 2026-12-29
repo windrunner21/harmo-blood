@@ -5,15 +5,15 @@ All notable changes to `harmo-blood` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-29
 
 ### Added
 - **Pure-Blood custom brand OKLCH engine (`pkg/harmo/brand.blood`):** `Tokens.from_brand(mode, 0xRRGGBB)`, `Tokens.from_brand_hex(mode, "#hex")`, and `parse_hex_rgb` port Harmo's exact OKLCH palette algorithm into zero-allocation pure Blood with bit-for-bit hex parity against `npx harmo-ui theme`.
-- **Next-wave desktop components (`pkg/harmo/loading.blood`, `pkg/harmo/menus.blood`, `pkg/harmo/icons.blood`):**
-  - `spinner` (GPU `Drift.Spin` at 1 turn/sec with zero CPU draw rebuilds), `skeleton`, `skeleton_circle`, `skeleton_lines`, and `accordion_item`.
-  - `popover`, `select`, `dropdown_menu` (`MenuItem.{Action, GroupLabel, Separator}`), `tooltip` (`Default`/`Hint`), `command_trigger`, and `command_palette` (Cmd+K search, arrow navigation, Enter execution, Escape dismissal, and keyboard footer).
-  - 3 new SDF vector chevron icons (`ChevronDown`, `ChevronUp`, `ChevronRight`, bringing the set to 27 icons).
-- **Minimal starter template & agent/developer guides:** added `examples/starter/` (~150-line copyable app showcasing live custom brand hex theming, sidebar, dialog, and toasts), `pkg/harmo/AGENTS.md`, root `AGENTS.md`, and `scripts/smoke-consumer.sh`.
+- **Next-wave anchored desktop components (`pkg/harmo/loading.blood`, `pkg/harmo/menus.blood`, `pkg/harmo/actions.blood`, `pkg/harmo/display.blood`, `pkg/harmo/icons.blood`):**
+  - `spinner` (GPU `Drift.Spin` at 1 turn/sec with zero CPU draw rebuilds), `skeleton`, `skeleton_circle`, `skeleton_lines`, and animated `accordion_item` (200ms/150ms height + opacity reveal, hoverless Harmo headers, and morphing `expand_chevron`).
+  - Anchored `select_trigger` + floating `select_popup` (zero layout shift, matches trigger width, auto edge flip, 200ms/150ms fade + slide), anchored `popover`, anchored `dropdown_menu` (with `anchor_button` / `menu_button` exact `ui.InputEvent.rect` capture), `tooltip_trigger` + floating `tooltip` (`Default`/`Hint`, zero card expansion), and Raycast-grade `command_trigger` + `command_palette` (52 pt search bar, single-line 40 pt rows with icon tiles, inline subtitles, GPU SDF footer keycaps via `kbd_icon`).
+  - 6 new GPU vector SDF icons (`ChevronDown`, `ChevronUp`, `ChevronRight`, `ArrowUp`, `ArrowDown`, `Return` — 30 icons total) plus Harmo's morphing `expand_chevron`.
+- **Starter template, interactive gallery & guides:** added `examples/starter/` (~150-line copyable starter), `examples/gallery/` (interactive showcase & layout-lint suite for all v0.2.0 components), `pkg/harmo/AGENTS.md`, root `AGENTS.md`, and `scripts/smoke-consumer.sh`.
 - **Cross-platform CI & prebuilt releases:** expanded `.github/workflows/ci.yml` to build and test across Linux x86_64 (with `wgpu-native v29`), macOS arm64 (Metal), and Windows x86_64 (D3D12), attaching prebuilt binaries and `SHA256SUMS.txt` on `v*` tags.
 
 ### Changed

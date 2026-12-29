@@ -10,9 +10,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 demo="${1:-linear}"
 
 case "$demo" in
-  starter|linear|mail|api) ;;
+  starter|gallery|linear|mail|api) ;;
   *)
-    echo "Usage: $0 [starter|linear|mail|api]" >&2
+    echo "Usage: $0 [starter|gallery|linear|mail|api]" >&2
     exit 1
     ;;
 esac

@@ -650,7 +650,8 @@ test "Tokens.from_brand and Tokens.from_brand_hex match Harmo CLI OKLCH output 1
 @derive(Eq)
 priv enum WaveMsg {
     Noop
-    ToggleSelect
+    ToggleSelect(ui.Rect)
+    CloseSelect
     PickOption(u64)
     ToggleMenu
     PickMenu(u64)
@@ -665,6 +666,7 @@ priv enum WaveMsg {
 priv struct WaveState {
     pub mode: Mode = .Blood
     pub select_open: bool = true
+    pub select_anchor: Option<ui.Rect> = .Some(ui.Rect { x: 26.0, y: 200.0, w: 320.0, h: 34.0 })
     pub selected_opt: Option<u64> = .Some(1u64)
     pub menu_open: bool = false
     pub popover_open: bool = false
@@ -690,10 +692,10 @@ priv fn wave_menu_items() -> [MenuItem; 5] {
 
 priv fn wave_commands() -> [CommandItem; 4] {
     [
-        CommandItem { id: 1u64, group: "NAVIGATION", label: "Go to Inbox", description: "Review unread notifications", shortcut: "G I", icon: .Some(.Inbox) },
-        CommandItem { id: 2u64, group: "NAVIGATION", label: "Go to Settings", description: "Theme, mode, and custom brand hex", shortcut: "Ctrl+,", icon: .Some(.Settings) },
-        CommandItem { id: 3u64, group: "ACTIONS", label: "Create issue", description: "Open the new issue drawer", shortcut: "Ctrl+N", icon: .Some(.Plus) },
-        CommandItem { id: 4u64, group: "ACTIONS", label: "Cycle appearance", description: "Switch Light, Dark, and Blood mode", shortcut: "Ctrl+T", icon: .Some(.Layers) },
+        CommandItem { id: 1u64, group: "Navigation", label: "Go to Inbox", description: "Review unread notifications", shortcut: "G I", icon: .Some(.Inbox) },
+        CommandItem { id: 2u64, group: "Navigation", label: "Go to Settings", description: "Theme, mode, and brand hex", shortcut: "Ctrl+,", icon: .Some(.Settings) },
+        CommandItem { id: 3u64, group: "Actions", label: "Create issue", description: "Open the new issue drawer", shortcut: "Ctrl+N", icon: .Some(.Plus) },
+        CommandItem { id: 4u64, group: "Actions", label: "Cycle appearance", description: "Light, Dark, Blood mode", shortcut: "Ctrl+T", icon: .Some(.Layers) },
     ]
 }
 
@@ -701,6 +703,8 @@ priv fn draw_wave(s: WaveState, mut v: ui.View<WaveMsg>) {
     let t = Tokens.resolve(s.mode, if s.mode is .Blood { .Red } else { .Purple })
     let menu_items = wave_menu_items()
     let cmds = wave_commands()
+    let btn_anc = ui.Rect { x: 26.0, y: 260.0, w: 120.0, h: 34.0 }
+    let tip_anc = ui.Rect { x: 300.0, y: 120.0, w: 120.0, h: 30.0 }
 
     v.stack("root", ui.Box.fill(), |mut v| {
         v.scroll(
@@ -718,13 +722,10 @@ priv fn draw_wave(s: WaveState, mut v: ui.View<WaveMsg>) {
                     spinner(mut v, "sp-lg", .Large, t)
                     skeleton_circle(mut v, "sk-av", 32.0, t)
                     skeleton(mut v, "sk-box", .Fixed { pt: 120.0 }, .Fixed { pt: 24.0 }, RADIUS, t)
-                    v.space()
-                    tooltip(mut v, "tip-def", TooltipSpec { text: "Keyboard shortcut Ctrl+K", visible: s.tooltip_visible }, t)
-                    tooltip(mut v, "tip-hint", TooltipSpec { text: "Hover help card with border.", visible: s.tooltip_visible, variant: .Hint }, t)
                 })
                 skeleton_lines(mut v, "sk-lines", 3u64, t)
                 command_trigger(mut v, "cmd-trig", "Search commands...", "Ctrl+K", false, t, .TogglePalette)
-                select(
+                select_trigger(
                     mut v,
                     "env-sel",
                     SelectSpec { placeholder: "Choose environment" },
@@ -732,8 +733,7 @@ priv fn draw_wave(s: WaveState, mut v: ui.View<WaveMsg>) {
                     s.selected_opt,
                     s.select_open,
                     t,
-                    .ToggleSelect,
-                ) { i => .PickOption(i) }
+                ) { r => .ToggleSelect(r) }
                 accordion_item(
                     mut v,
                     "acc1",
@@ -758,10 +758,27 @@ priv fn draw_wave(s: WaveState, mut v: ui.View<WaveMsg>) {
                 ) { mut _v => {} }
             },
         )
+        select_popup(
+            mut v,
+            "env-pop",
+            SelectSpec { placeholder: "Choose environment" },
+            WAVE_OPTS,
+            s.selected_opt,
+            s.select_open,
+            s.select_anchor,
+            t,
+            .CloseSelect,
+        ) { i => .PickOption(i) }
+        tooltip(
+            mut v,
+            "tip-def",
+            TooltipSpec { text: "Keyboard shortcut Ctrl+K", visible: s.tooltip_visible, anchor: .Some(tip_anc), side: .Top },
+            t,
+        )
         popover(
             mut v,
             "pop",
-            PopoverSpec { open: s.popover_open, width: 260.0, side: .Bottom, align: .End },
+            PopoverSpec { open: s.popover_open, anchor: .Some(btn_anc), width: 260.0, side: .Bottom, align: .Start },
             t,
             .TogglePopover,
         ) { mut v =>
@@ -770,7 +787,7 @@ priv fn draw_wave(s: WaveState, mut v: ui.View<WaveMsg>) {
         dropdown_menu(
             mut v,
             "menu",
-            DropdownMenuSpec { open: s.menu_open, width: 240.0, side: .Bottom, align: .Start },
+            DropdownMenuSpec { open: s.menu_open, anchor: .Some(btn_anc), width: 240.0, side: .Bottom, align: .Start },
             menu_items,
             t,
             .ToggleMenu,
@@ -793,7 +810,11 @@ priv fn draw_wave(s: WaveState, mut v: ui.View<WaveMsg>) {
 priv fn on_wave(mut s: WaveState, move msg: WaveMsg, move cmds: ui.Cmds<WaveMsg>) -> ui.Cmds<WaveMsg> {
     match move msg {
         .Noop => {}
-        .ToggleSelect => s.select_open = !s.select_open
+        .ToggleSelect(r) => {
+            s.select_anchor = .Some(r)
+            s.select_open = !s.select_open
+        }
+        .CloseSelect => s.select_open = false
         .PickOption(i) => {
             s.selected_opt = .Some(i)
             s.select_open = false

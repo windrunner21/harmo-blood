@@ -1,0 +1,22 @@
+// Native GPU entry point for the interactive Harmo v0.2.0 component gallery.
+namespace harmo.gallery
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        harmo.app.run_with(
+            "Harmo v0.2.0 — Component Gallery",
+            1160.0,
+            780.0,
+            harmo.app.RunOptions {
+                mode: .Blood
+                min_w: 880.0
+                min_h: 580.0
+                reading_font: "Noto Sans"
+            },
+            Model {},
+            |s| s.mode,
+            draw,
+            on,
+        )
+    }
+}

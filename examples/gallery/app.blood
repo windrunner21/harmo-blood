@@ -1,0 +1,651 @@
+// Interactive Harmo Blood v0.2.0 component gallery.
+// Exercises anchored zero-shift Select, anchored DropdownMenu & Popover, floating hover
+// Tooltips, Raycast-grade CommandPalette (Ctrl/Cmd+K), GPU Drift.Spin Spinners, Skeletons,
+// animated Harmo Accordion with morphing expand_chevron, and runtime OKLCH custom brand hex.
+namespace harmo.gallery
+
+@derive(Copy, Eq)
+pub enum ActiveTip { None, Default, Hint }
+
+@derive(Eq)
+pub enum Msg {
+    Noop
+    CycleMode
+    SetMode(harmo.Mode)
+    SetAccent(harmo.Accent)
+    SetBrandHex(str)
+    PickBrandPreset(str)
+    ToggleSelect(ui.Rect)
+    CloseSelect
+    PickRegion(u64)
+    ToggleMenu(ui.Rect)
+    CloseMenu
+    PickMenu(u64)
+    TogglePopover(ui.Rect)
+    ClosePopover
+    TogglePalette
+    SetQuery(str)
+    MovePalette(i32)
+    RunCommand(u64)
+    ToggleAccordion(u64)
+    ToggleLoading
+    HoverTip(ActiveTip, ui.Rect)
+    LeaveTip
+    SetToastHovered(bool)
+    DismissToast(u64)
+}
+
+pub struct Model {
+    pub mode: harmo.Mode = .Blood
+    pub accent: harmo.Accent = .Red
+    pub brand_hex: str = ""
+    pub select_open: bool = false
+    pub select_anchor: Option<ui.Rect> = .None
+    pub selected_region: Option<u64> = .Some(1u64)
+    pub menu_open: bool = false
+    pub menu_anchor: Option<ui.Rect> = .None
+    pub popover_open: bool = false
+    pub popover_anchor: Option<ui.Rect> = .None
+    pub palette_open: bool = false
+    pub query: str = ""
+    pub palette_idx: u64 = 0u64
+    pub acc_open: [bool; 3] = [true, false, false]
+    pub loading_preview: bool = true
+    pub active_tip: ActiveTip = .None
+    pub tip_anchor: Option<ui.Rect> = .None
+    pub toast_hovered: bool = false
+    pub toast_seq: u64 = 0u64
+    pub toasts: Vec<harmo.ToastEntry> = []
+}
+
+priv const REGIONS: [str; 5] = [
+    "us-east-1 (N. Virginia)",
+    "eu-central-1 (Frankfurt)",
+    "ap-northeast-1 (Tokyo)",
+    "eu-west-2 (London)",
+    "us-west-2 (Oregon)",
+]
+
+priv fn gallery_menu_items() -> [harmo.MenuItem; 6] {
+    [
+        .GroupLabel { label: "WORKSPACE" },
+        .Action { label: "New deployment", shortcut: "Ctrl+N", icon: .Some(.Plus) },
+        .Action { label: "Command palette", shortcut: "Ctrl+K", icon: .Some(.Search) },
+        .Action { label: "Export audit log", icon: .Some(.Archive), disabled: true },
+        .Separator,
+        .Action { label: "Purge cache", shortcut: "Del", icon: .Some(.Trash), destructive: true },
+    ]
+}
+
+priv fn gallery_commands() -> [harmo.CommandItem; 7] {
+    [
+        harmo.CommandItem { id: 1u64, group: "Suggestions", label: "Switch Appearance", description: "Light, Dark, Blood Edition", shortcut: "Ctrl+T", icon: .Some(.Layers) },
+        harmo.CommandItem { id: 2u64, group: "Suggestions", label: "Toggle Loading State", description: "Skeleton vs loaded card", icon: .Some(.Clock) },
+        harmo.CommandItem { id: 3u64, group: "Suggestions", label: "New Deployment", description: "Queue a release build", shortcut: "Ctrl+N", icon: .Some(.Send) },
+        harmo.CommandItem { id: 4u64, group: "Brand Themes", label: "Ocean Blue", description: "#0f75b6 · OKLCH WCAG AA", icon: .Some(.Star) },
+        harmo.CommandItem { id: 5u64, group: "Brand Themes", label: "Emerald Green", description: "#10b981 · Teal/Green curve", icon: .Some(.Star) },
+        harmo.CommandItem { id: 6u64, group: "Brand Themes", label: "Warm Gold", description: "#f5c400 · Auto-darkened AA", icon: .Some(.Star) },
+        harmo.CommandItem { id: 7u64, group: "Brand Themes", label: "Reset to Default Palette", description: "Restore Blood crimson", icon: .Some(.Settings) },
+    ]
+}
+
+priv fn resolve_tokens(s: Model) -> harmo.Tokens {
+    if s.brand_hex != "" {
+        if harmo.Tokens.from_brand_hex(s.mode, s.brand_hex) is .Some(custom) {
+            return custom
+        }
+    }
+    harmo.Tokens.resolve(s.mode, s.accent)
+}
+
+priv fn push_toast(mut s: Model, mut cmds: ui.Cmds<Msg>, kind: harmo.StatusKind, title: str, desc: str) {
+    s.toast_seq += 1u64
+    let id = s.toast_seq
+    s.toasts.push(harmo.ToastEntry { id, kind, title: title.clone(), description: desc.clone() })
+    cmds.after(std.time.millis(3600), .DismissToast(id))
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let t = resolve_tokens(s)
+    let menu_items = gallery_menu_items()
+    let cmds = gallery_commands()
+
+    v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .CycleMode)
+    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .TogglePalette)
+
+    v.stack("root", ui.Box.fill(), |mut v| {
+        v.col(
+            "shell",
+            ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: v.style(ui.Style { bg: .Some(t.bg) }) },
+            |mut v| {
+                // Top bar: title, CommandTrigger (Cmd+K), Mode picker
+                v.row(
+                    "topbar",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fixed { pt: 54.0 }
+                        gap: harmo.SPACE_SM
+                        align: .Center
+                        style: v.style(ui.Style { pad: ui.Insets.xy(harmo.SPACE_MD, 0.0) })
+                    },
+                    |mut v| {
+                        v.text(
+                            "title",
+                            "Harmo v0.2.0 Component Gallery",
+                            v.style(ui.Style { font: ui.Font.sized(harmo.FONT_MD, ui.FACE_BOLD), color: .Some(t.text) }),
+                        )
+                        harmo.badge(mut v, "ver", "Blood 0.0.26", .Accent, t)
+                        v.space()
+                        v.col("cmd-box", ui.Box { w: .Fixed { pt: 260.0 }, h: .Hug }, |mut v| {
+                            harmo.command_trigger(mut v, "cmd-t", "Search commands...", "Ctrl+K", false, t, .TogglePalette)
+                        })
+                        harmo.mode_picker(mut v, "mp", s.mode, t) { m => .SetMode(m) }
+                    },
+                )
+                harmo.divider(mut v, "top-rule", t)
+
+                v.scroll(
+                    "body",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fill
+                        gap: harmo.SPACE_MD
+                        style: v.style(ui.Style { pad: ui.Insets.all(harmo.SPACE_MD) })
+                    },
+                    |mut v| {
+                        // Row 1: Runtime OKLCH Brand Theme Strip
+                        harmo.card(mut v, "brand-card", .Tinted, t) { mut v =>
+                            v.row("b-row", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Center }, |mut v| {
+                                v.col("b-copy", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }, |mut v| {
+                                    v.text(
+                                        "bt",
+                                        "Runtime OKLCH Brand Theme",
+                                        v.style(ui.Style { font: ui.Font.sized(harmo.FONT_SM, ui.FACE_SEMIBOLD), color: .Some(t.text) }),
+                                    )
+                                    v.text(
+                                        "bd",
+                                        "Tokens.from_brand_hex — pure Blood, zero scripts",
+                                        v.style(ui.Style { font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_tertiary) }),
+                                    )
+                                })
+                                harmo.accent_swatches(mut v, "sw", s.accent, t) { a => .SetAccent(a) }
+                                v.space()
+                                harmo.button(mut v, "p-ocean", "#0f75b6", harmo.ButtonSpec { variant: .Secondary, size: .XSmall }, t, .PickBrandPreset("#0f75b6"))
+                                harmo.button(mut v, "p-em", "#10b981", harmo.ButtonSpec { variant: .Secondary, size: .XSmall }, t, .PickBrandPreset("#10b981"))
+                                harmo.button(mut v, "p-gold", "#f5c400", harmo.ButtonSpec { variant: .Secondary, size: .XSmall }, t, .PickBrandPreset("#f5c400"))
+                                harmo.button(mut v, "p-rose", "#e11d48", harmo.ButtonSpec { variant: .Secondary, size: .XSmall }, t, .PickBrandPreset("#e11d48"))
+                                v.col("hex-in", ui.Box { w: .Fixed { pt: 130.0 }, h: .Hug }, |mut v| {
+                                    let hex_err: str = if s.brand_hex != "" && harmo.parse_hex_rgb(s.brand_hex) is .None {
+                                        "Invalid hex"
+                                    } else {
+                                        ""
+                                    }
+                                    harmo.text_input(
+                                        mut v,
+                                        "hx",
+                                        harmo.InputSpec {
+                                            placeholder: "#hex..."
+                                            value: s.brand_hex.clone()
+                                            error: hex_err
+                                        },
+                                        t,
+                                        |move txt| .SetBrandHex(move txt),
+                                    )
+                                })
+                            })
+                        }
+
+                        // Row 2: Two equal columns of the new desktop components
+                        v.row("cols", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_MD, align: .Start }, |mut v| {
+                            // Left column: Anchored Select + Anchored Dropdown/Popover + Floating Tooltips
+                            v.col("left", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_MD }, |mut v| {
+                                harmo.card(mut v, "sel-card", .Raised, t) { mut v =>
+                                    v.text(
+                                        "h",
+                                        "Select & Anchored Overlays",
+                                        v.style(ui.Style { font: ui.Font.sized(harmo.FONT_MD, ui.FACE_BOLD), color: .Some(t.text) }),
+                                    )
+                                    harmo.field(
+                                        mut v,
+                                        "reg-field",
+                                        harmo.FieldSpec {
+                                            label: "Deployment region"
+                                            description: "Opens in a floating anchored overlay with zero layout shift."
+                                        },
+                                        t,
+                                    ) { mut v =>
+                                        harmo.select_trigger(
+                                            mut v,
+                                            "reg-sel",
+                                            harmo.SelectSpec { placeholder: "Choose a region..." },
+                                            REGIONS,
+                                            s.selected_region,
+                                            s.select_open,
+                                            t,
+                                        ) { r => .ToggleSelect(r) }
+                                    }
+                                    harmo.field(
+                                        mut v,
+                                        "dis-field",
+                                        harmo.FieldSpec { label: "Disabled select" },
+                                        t,
+                                    ) { mut v =>
+                                        harmo.select_trigger(
+                                            mut v,
+                                            "dis-sel",
+                                            harmo.SelectSpec { placeholder: "Locked by policy", disabled: true },
+                                            REGIONS,
+                                            .None,
+                                            false,
+                                            t,
+                                        ) { _ => .Noop }
+                                    }
+                                    harmo.divider(mut v, "d1", t)
+                                    v.row("overlay-btns", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                                        harmo.menu_button(
+                                            mut v,
+                                            "open-menu",
+                                            "Actions",
+                                            s.menu_open,
+                                            harmo.ButtonSpec { variant: .Secondary },
+                                            t,
+                                        ) { r => .ToggleMenu(r) }
+                                        harmo.anchor_button(
+                                            mut v,
+                                            "open-pop",
+                                            "Open Popover",
+                                            harmo.ButtonSpec { variant: .Secondary },
+                                            t,
+                                        ) { r => .TogglePopover(r) }
+                                        harmo.button(mut v, "open-cmd", "Command Palette", harmo.ButtonSpec { variant: .Primary }, t, .TogglePalette)
+                                    })
+                                }
+
+                                harmo.card(mut v, "tip-card", .Raised, t) { mut v =>
+                                    v.text(
+                                        "h",
+                                        "Floating Tooltips (Default & Hint)",
+                                        v.style(ui.Style { font: ui.Font.sized(harmo.FONT_MD, ui.FACE_BOLD), color: .Some(t.text) }),
+                                    )
+                                    v.text_box(
+                                        "sub",
+                                        "Hover either button below — tooltips float directly above without expanding or shifting this card.",
+                                        .Fill,
+                                        .Hug,
+                                        v.style(ui.Style { font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_tertiary) }),
+                                    )
+                                    v.row("tip-row", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_SM, align: .Center }, |mut v| {
+                                        harmo.tooltip_trigger(
+                                            mut v,
+                                            "t1-wrap",
+                                            s.active_tip is .Default,
+                                            |r| .HoverTip(.Default, r),
+                                            .LeaveTip,
+                                        ) { mut v =>
+                                            harmo.button(mut v, "b1", "Hover for Default", harmo.ButtonSpec { variant: .Secondary, size: .Small }, t, .Noop)
+                                        }
+                                        harmo.tooltip_trigger(
+                                            mut v,
+                                            "t2-wrap",
+                                            s.active_tip is .Hint,
+                                            |r| .HoverTip(.Hint, r),
+                                            .LeaveTip,
+                                        ) { mut v =>
+                                            harmo.button(mut v, "b2", "Hover for Hint", harmo.ButtonSpec { variant: .Secondary, size: .Small }, t, .Noop)
+                                        }
+                                    })
+                                }
+                            })
+
+                            // Right column: Spinner + Skeleton + Animated Accordion
+                            v.col("right", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_MD }, |mut v| {
+                                harmo.card(mut v, "load-card", .Raised, t) { mut v =>
+                                    v.row("lh", ui.Box { w: .Fill, h: .Hug, align: .Center }, |mut v| {
+                                        v.text(
+                                            "h",
+                                            "GPU Spinners & Skeletons",
+                                            v.style(ui.Style { font: ui.Font.sized(harmo.FONT_MD, ui.FACE_BOLD), color: .Some(t.text) }),
+                                        )
+                                        v.space()
+                                        harmo.button(
+                                            mut v,
+                                            "tog-load",
+                                            if s.loading_preview { "Show loaded" } else { "Show skeleton" },
+                                            harmo.ButtonSpec { variant: .Secondary, size: .XSmall },
+                                            t,
+                                            .ToggleLoading,
+                                        )
+                                    })
+                                    v.row("spin-row", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_MD, align: .Center }, |mut v| {
+                                        v.row("s1", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+                                            harmo.spinner(mut v, "sp-sm", .Small, t)
+                                            v.text("l", "Small (16pt)", v.style(ui.Style { font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_secondary) }))
+                                        })
+                                        v.row("s2", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+                                            harmo.spinner(mut v, "sp-md", .Default, t)
+                                            v.text("l", "Default (24pt)", v.style(ui.Style { font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_secondary) }))
+                                        })
+                                        v.row("s3", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+                                            harmo.spinner(mut v, "sp-lg", .Large, t)
+                                            v.text("l", "Large (40pt)", v.style(ui.Style { font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_secondary) }))
+                                        })
+                                    })
+                                    harmo.divider(mut v, "d2", t)
+                                    if s.loading_preview {
+                                        v.row("sk-head", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                                            harmo.skeleton_circle(mut v, "sk-av", 36.0, t)
+                                            v.col("sk-meta", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }, |mut v| {
+                                                harmo.skeleton(mut v, "sk-title", .Fixed { pt: 160.0 }, .Fixed { pt: 14.0 }, harmo.RADIUS_SM, t)
+                                                harmo.skeleton(mut v, "sk-sub", .Fixed { pt: 110.0 }, .Fixed { pt: 11.0 }, harmo.RADIUS_SM, t)
+                                            })
+                                        })
+                                        harmo.skeleton_lines(mut v, "sk-p", 3u64, t)
+                                    } else {
+                                        v.row("ld-head", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS, align: .Center }, |mut v| {
+                                            harmo.avatar(mut v, "av", harmo.AvatarSpec { initials: "HB", size: 36.0, accent: .Some(s.accent) }, t)
+                                            v.col("ld-meta", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
+                                                v.text("t", "Harmo Native Engine", v.style(ui.Style { font: ui.Font.sized(harmo.FONT_SM, ui.FACE_SEMIBOLD), color: .Some(t.text) }))
+                                                v.text("s", "Loaded in 74 ms · 32.8 MB PSS", v.style(ui.Style { font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_tertiary) }))
+                                            })
+                                        })
+                                        v.text_box(
+                                            "ld-p",
+                                            "Direct Vulkan, Metal, and D3D12 rendering with zero WebView overhead and 120fps Drift.Spin animations.",
+                                            .Fill,
+                                            .Hug,
+                                            v.style(ui.Style { font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
+                                        )
+                                    }
+                                }
+
+                                harmo.card(mut v, "acc-card", .Raised, t) { mut v =>
+                                    v.text(
+                                        "h",
+                                        "Accordion (Animated Chevron & Reveal)",
+                                        v.style(ui.Style { font: ui.Font.sized(harmo.FONT_MD, ui.FACE_BOLD), color: .Some(t.text) }),
+                                    )
+                                    v.col("acc-list", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }, |mut v| {
+                                        harmo.accordion_item(
+                                            mut v,
+                                            "a0",
+                                            harmo.AccordionSpec { title: "Pure pkg/harmo (zero --allow-ffi)", expanded: s.acc_open[0] },
+                                            t,
+                                            .ToggleAccordion(0u64),
+                                        ) { mut v =>
+                                            v.text_box(
+                                                "c",
+                                                "All Harmo components live in pure pkg/harmo. Only optional pkg/harmo.app wraps WindowHost.",
+                                                .Fill,
+                                                .Hug,
+                                                v.style(ui.Style { font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
+                                            )
+                                        }
+                                        harmo.accordion_item(
+                                            mut v,
+                                            "a1",
+                                            harmo.AccordionSpec { title: "Runtime OKLCH Brand Engine", expanded: s.acc_open[1], top_divider: true },
+                                            t,
+                                            .ToggleAccordion(1u64),
+                                        ) { mut v =>
+                                            v.text_box(
+                                                "c",
+                                                "Pass any 24-bit hex color to Tokens.from_brand() for exact Harmo WCAG AA light, dark, and Blood palettes.",
+                                                .Fill,
+                                                .Hug,
+                                                v.style(ui.Style { font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
+                                            )
+                                        }
+                                        harmo.accordion_item(
+                                            mut v,
+                                            "a2",
+                                            harmo.AccordionSpec { title: "Compact small disclosure row", expanded: s.acc_open[2], size: .Small, top_divider: true },
+                                            t,
+                                            .ToggleAccordion(2u64),
+                                        ) { mut v =>
+                                            v.text_box(
+                                                "c",
+                                                "Small size uses 14pt headers with 8pt vertical padding for dense settings panels.",
+                                                .Fill,
+                                                .Hug,
+                                                v.style(ui.Style { font: ui.Font.sized(harmo.FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
+                                            )
+                                        }
+                                    })
+                                }
+                            })
+                        })
+                    },
+                )
+            },
+        )
+
+        // Anchored Overlay 1: Floating Select Popup (zero layout shift, animated slide + fade)
+        harmo.select_popup(
+            mut v,
+            "reg-popup",
+            harmo.SelectSpec { placeholder: "Choose a region..." },
+            REGIONS,
+            s.selected_region,
+            s.select_open,
+            s.select_anchor,
+            t,
+            .CloseSelect,
+        ) { i => .PickRegion(i) }
+
+        // Anchored Overlay 2: Dropdown Menu (opens 8 pt directly below "Actions" button)
+        harmo.dropdown_menu(
+            mut v,
+            "dd-menu",
+            harmo.DropdownMenuSpec {
+                open: s.menu_open
+                anchor: s.menu_anchor
+                width: 248.0
+                side: .Bottom
+                align: .Start
+            },
+            menu_items,
+            t,
+            .CloseMenu,
+        ) { i => .PickMenu(i) }
+
+        // Anchored Overlay 3: Popover (opens 8 pt directly below "Open Popover" button)
+        harmo.popover(
+            mut v,
+            "pop",
+            harmo.PopoverSpec {
+                open: s.popover_open
+                anchor: s.popover_anchor
+                width: 300.0
+                est_height: 150.0
+                side: .Bottom
+                align: .Start
+            },
+            t,
+            .ClosePopover,
+        ) { mut v =>
+            v.col("pc", ui.Box { w: .Fill, h: .Hug, gap: harmo.SPACE_XS }, |mut v| {
+                v.text("pt", "Quick Popover", v.style(ui.Style { font: ui.Font.sized(harmo.FONT_MD, ui.FACE_BOLD), color: .Some(t.text) }))
+                v.text_box(
+                    "pd",
+                    "Anchored 8 pt below its trigger with automatic top/bottom flip and Harmo's 200ms/150ms motion.",
+                    .Fill,
+                    .Hug,
+                    v.style(ui.Style { font: ui.Font.sized(harmo.FONT_SM, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
+                )
+                v.row("pa", ui.Box { w: .Fill, h: .Hug, justify: .End }, |mut v| {
+                    harmo.button(mut v, "done", "Done", harmo.ButtonSpec { variant: .Primary, size: .Small }, t, .ClosePopover)
+                })
+            })
+        }
+
+        // Anchored Overlay 4: Floating Hover Tooltips (zero card expansion)
+        let tip_text: str = match s.active_tip {
+            .Default => "Keyboard shortcut Ctrl+K"
+            .Hint => "Bordered Hint tooltip for longer contextual explanations."
+            .None => ""
+        }
+        let tip_variant: harmo.TooltipVariant = match s.active_tip {
+            .Hint => .Hint
+            _ => .Default
+        }
+        harmo.tooltip(
+            mut v,
+            "hover-tip",
+            harmo.TooltipSpec {
+                text: tip_text
+                visible: !(s.active_tip is .None)
+                anchor: s.tip_anchor
+                variant: tip_variant
+                side: .Top
+            },
+            t,
+        )
+
+        // Overlay 5: Raycast-style Command Palette (Ctrl/Cmd+K)
+        harmo.command_palette(
+            mut v,
+            "cmd-pal",
+            harmo.CommandPaletteSpec { open: s.palette_open, query: s.query.clone() },
+            cmds,
+            s.palette_idx,
+            t,
+            .TogglePalette,
+            |move q| .SetQuery(move q),
+            |d| .MovePalette(d),
+            |id| .RunCommand(id),
+        )
+
+        // Overlay 6: Toaster
+        harmo.toaster(
+            mut v,
+            "tst",
+            s.toasts.view_of(),
+            s.toast_hovered,
+            t,
+            .Noop,
+            |h| .SetToastHovered(h),
+            |id| .DismissToast(id),
+        )
+    })
+}
+
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Noop => {}
+        .CycleMode => s.mode = s.mode.next()
+        .SetMode(m) => s.mode = m
+        .SetAccent(a) => {
+            s.accent = a
+            s.brand_hex = ""
+        }
+        .SetBrandHex(txt) => s.brand_hex = move txt
+        .PickBrandPreset(hex) => {
+            s.brand_hex = hex.clone()
+            push_toast(mut s, mut cmds, .Info, "Brand palette applied", "Generated WCAG AA OKLCH tokens for ${hex}.")
+        }
+        .ToggleSelect(rect) => {
+            s.select_anchor = .Some(rect)
+            s.select_open = !s.select_open
+            s.menu_open = false
+            s.popover_open = false
+        }
+        .CloseSelect => s.select_open = false
+        .PickRegion(i) => {
+            s.selected_region = .Some(i)
+            s.select_open = false
+            if i < REGIONS.len() {
+                push_toast(mut s, mut cmds, .Success, "Region updated", REGIONS[i])
+            }
+        }
+        .ToggleMenu(rect) => {
+            s.menu_anchor = .Some(rect)
+            s.menu_open = !s.menu_open
+            s.select_open = false
+            s.popover_open = false
+        }
+        .CloseMenu => s.menu_open = false
+        .PickMenu(i) => {
+            s.menu_open = false
+            match i {
+                1u64 => push_toast(mut s, mut cmds, .Success, "Deployment queued", "Building release artifact...")
+                2u64 => {
+                    s.palette_open = true
+                    s.query = ""
+                    s.palette_idx = 0u64
+                }
+                5u64 => push_toast(mut s, mut cmds, .Warning, "Cache purged", "All edge entries invalidated.")
+                _ => {}
+            }
+        }
+        .TogglePopover(rect) => {
+            s.popover_anchor = .Some(rect)
+            s.popover_open = !s.popover_open
+            s.select_open = false
+            s.menu_open = false
+        }
+        .ClosePopover => s.popover_open = false
+        .TogglePalette => {
+            s.palette_open = !s.palette_open
+            if s.palette_open {
+                s.query = ""
+                s.palette_idx = 0u64
+                s.select_open = false
+                s.menu_open = false
+                s.popover_open = false
+            }
+        }
+        .SetQuery(q) => {
+            s.query = move q
+            s.palette_idx = 0u64
+        }
+        .MovePalette(d) => {
+            let total = harmo.count_matching_commands(gallery_commands(), s.query)
+            if total > 0u64 {
+                if d < 0 {
+                    s.palette_idx = if s.palette_idx == 0u64 { total - 1u64 } else { s.palette_idx - 1u64 }
+                } else if d > 0 {
+                    s.palette_idx = (s.palette_idx + 1u64) % total
+                }
+            }
+        }
+        .RunCommand(id) => {
+            s.palette_open = false
+            match id {
+                1u64 => s.mode = s.mode.next()
+                2u64 => s.loading_preview = !s.loading_preview
+                3u64 => push_toast(mut s, mut cmds, .Success, "Deployment queued", "Building release artifact...")
+                4u64 => s.brand_hex = "#0f75b6"
+                5u64 => s.brand_hex = "#10b981"
+                6u64 => s.brand_hex = "#f5c400"
+                7u64 => s.brand_hex = ""
+                _ => {}
+            }
+            if id != 3u64 {
+                push_toast(mut s, mut cmds, .Info, "Command executed", "Ran command #${id} from palette.")
+            }
+        }
+        .ToggleAccordion(i) => {
+            if i < 3u64 { s.acc_open[i] = !s.acc_open[i] }
+        }
+        .ToggleLoading => s.loading_preview = !s.loading_preview
+        .HoverTip(kind, rect) => {
+            s.active_tip = kind
+            s.tip_anchor = .Some(rect)
+        }
+        .LeaveTip => s.active_tip = .None
+        .SetToastHovered(h) => s.toast_hovered = h
+        .DismissToast(id) => {
+            if s.toast_hovered {
+                cmds.after(std.time.millis(1500), .DismissToast(id))
+            } else {
+                for i in 0..s.toasts.len() {
+                    if s.toasts[i].id == id {
+                        let _ = s.toasts.try_remove(i)
+                        break
+                    }
+                }
+            }
+        }
+    }
+    move cmds
+}

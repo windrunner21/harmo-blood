@@ -1,6 +1,7 @@
-// Harmo desktop popups and command overlays: Popover, Select, DropdownMenu, Tooltip,
-// and CommandPalette (Cmd+K) — matching @harmo-ui/css (`popup.scss`, `select.scss`,
-// `dropdown-menu.scss`, `tooltip.scss`, `command-menu.scss`) 1-to-1.
+// Harmo anchored overlays & command palette: Popover, Select (zero-layout-shift anchored
+// trigger + popup), DropdownMenu, floating Tooltip, and Raycast-grade CommandPalette (Cmd+K)
+// — matching @harmo-ui/css (`popup.scss`, `select.scss`, `dropdown-menu.scss`, `tooltip.scss`,
+// `command-menu.scss`) with exact `ui.InputEvent.rect` anchor positioning and auto edge flip.
 namespace harmo
 
 /// Edge placement preference for `harmo.popover`, `harmo.dropdown_menu`, and `harmo.tooltip`.
@@ -11,20 +12,65 @@ pub enum PopoverSide { Top, Bottom, Left, Right }
 @derive(Copy, Eq, Show)
 pub enum PopoverAlign { Start, Center, End }
 
-/// Configuration for `harmo.popover`.
-@derive(Copy, Eq, Show)
-pub struct PopoverSpec {
-    pub open: bool = false
-    /// Panel width in logical points (0.0 hugs content).
-    pub width: f32 = 280.0
-    /// Maximum scrollable height in logical points (0.0 leaves height unconstrained).
-    pub max_height: f32 = 400.0
-    pub pad: f32 = 12.0
-    pub side: PopoverSide = .Bottom
-    pub align: PopoverAlign = .Start
-    pub inset: f32 = 12.0
-    pub dismiss_on_outside: bool = true
-    pub dismiss_on_escape: bool = true
+priv fn clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if hi <= lo { lo } else if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+/// Computes `(left_x, top_y, slide_sign, avail_h)` for an overlay anchored to `anchor` within
+/// viewport `(vp_w, vp_h)`, flipping across the vertical axis when there is insufficient room
+/// on the preferred side and clamping cleanly inside `margin` of every viewport edge.
+priv fn anchored_position(
+    vp_w: f32,
+    vp_h: f32,
+    anchor: ui.Rect,
+    pop_w: f32,
+    est_h: f32,
+    side: PopoverSide,
+    align: PopoverAlign,
+    gap: f32,
+    margin: f32,
+) -> (f32, f32, f32, f32) {
+    let raw_x: f32 = match align {
+        .Start => anchor.x
+        .Center => anchor.x + (anchor.w - pop_w) * 0.5
+        .End => anchor.x + anchor.w - pop_w
+    }
+    let x = clamp_f32(raw_x, margin, vp_w - pop_w - margin)
+    let room_below = ui.nonneg_f32(vp_h - (anchor.y + anchor.h + gap) - margin)
+    let room_above = ui.nonneg_f32((anchor.y - gap) - margin)
+
+    match side {
+        .Top => {
+            if room_above >= est_h || room_above >= room_below {
+                let h_fit = if est_h < room_above { est_h } else { room_above }
+                let y = clamp_f32(anchor.y - gap - h_fit, margin, vp_h - margin)
+                (x, y, 1.0, room_above)
+            } else {
+                let y = clamp_f32(anchor.y + anchor.h + gap, margin, vp_h - margin)
+                (x, y, -1.0, room_below)
+            }
+        }
+        .Bottom => {
+            if room_below >= est_h || room_below >= room_above {
+                let y = clamp_f32(anchor.y + anchor.h + gap, margin, vp_h - margin)
+                (x, y, -1.0, room_below)
+            } else {
+                let h_fit = if est_h < room_above { est_h } else { room_above }
+                let y = clamp_f32(anchor.y - gap - h_fit, margin, vp_h - margin)
+                (x, y, 1.0, room_above)
+            }
+        }
+        .Left => {
+            let lx = clamp_f32(anchor.x - gap - pop_w, margin, vp_w - pop_w - margin)
+            let ly = clamp_f32(anchor.y + (anchor.h - est_h) * 0.5, margin, vp_h - est_h - margin)
+            (lx, ly, 0.0, ui.nonneg_f32(vp_h - ly - margin))
+        }
+        .Right => {
+            let rx = clamp_f32(anchor.x + anchor.w + gap, margin, vp_w - pop_w - margin)
+            let ry = clamp_f32(anchor.y + (anchor.h - est_h) * 0.5, margin, vp_h - est_h - margin)
+            (rx, ry, 0.0, ui.nonneg_f32(vp_h - ry - margin))
+        }
+    }
 }
 
 priv fn popover_spacers(side: PopoverSide, align: PopoverAlign) -> (bool, bool, bool, bool) {
@@ -38,9 +84,30 @@ priv fn popover_spacers(side: PopoverSide, align: PopoverAlign) -> (bool, bool, 
     }
 }
 
-/// Harmo Popover surface (`popup.scss`): crisp `bg` + `1pt border` + `RADIUS` + `shadow_alpha_sm`,
-/// 200ms enter / 150ms exit via `MOTION_NORMAL`, Escape & outside-click dismissal, and disabled
-/// subtree during exit.
+/// Configuration for `harmo.popover`.
+@derive(Copy, Eq)
+pub struct PopoverSpec {
+    pub open: bool = false
+    /// Screen rectangle of the trigger control (captured via `anchor_button` / `menu_button`).
+    /// When `.Some(r)`, opens 8 pt directly below/above the trigger with auto edge flip.
+    pub anchor: Option<ui.Rect> = .None
+    /// Panel width in logical points (0.0 hugs content).
+    pub width: f32 = 280.0
+    /// Maximum scrollable height in logical points (0.0 leaves height unconstrained).
+    pub max_height: f32 = 400.0
+    /// Estimated height used to decide top-vs-bottom flip when anchored near a viewport edge.
+    pub est_height: f32 = 160.0
+    pub pad: f32 = 14.0
+    pub side: PopoverSide = .Bottom
+    pub align: PopoverAlign = .Start
+    pub inset: f32 = 8.0
+    pub dismiss_on_outside: bool = true
+    pub dismiss_on_escape: bool = true
+}
+
+/// Harmo Popover surface (`popup.scss`): anchored 8 pt beside its trigger (with automatic edge
+/// flip & viewport clamping), crisp `bg` + `1pt border` + `RADIUS` + `shadow_alpha_sm`, 200ms
+/// enter / 150ms exit slide + fade via `MOTION_NORMAL`, Escape & outside-click dismissal.
 pub fn popover<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -54,18 +121,19 @@ pub fn popover<Msg: std.Clone>(
         let _ = move on_close
         return
     }
-    let inset = ui.nonneg_f32(spec.inset)
+    let vp = v.vp()
+    let margin = if spec.inset > 0.0 { spec.inset } else { 8.0 }
     let pad = ui.nonneg_f32(spec.pad)
+    let vp_max = ui.nonneg_f32(vp.w - margin * 2.0)
     let req_w = ui.nonneg_f32(spec.width)
-    let vp_max = ui.nonneg_f32(v.vp().w - inset * 2.0)
-    let panel_w: ui.Sizing = if req_w > 0.0 {
-        .Fixed { pt: if req_w < vp_max { req_w } else { vp_max } }
+    let pop_w: f32 = if req_w > 0.0 {
+        if req_w < vp_max { req_w } else { vp_max }
     } else {
-        .Hug
+        if 280.0 < vp_max { 280.0 } else { vp_max }
     }
+    let panel_w: ui.Sizing = if req_w > 0.0 { .Fixed { pt: pop_w } } else { .Hug }
+    let est_h: f32 = if spec.est_height > 0.0 { spec.est_height } else { 160.0 }
     let max_h = ui.nonneg_f32(spec.max_height)
-    let (pad_top, pad_bottom, pad_left, pad_right) = popover_spacers(spec.side, spec.align)
-    let slide: f32 = (1.0 - p) * 10.0
 
     v.stack(
         key,
@@ -90,19 +158,23 @@ pub fn popover<Msg: std.Clone>(
                 if spec.open { v.on_click(on_close.clone()) }
                 v.decorative()
             }
-            v.col(
-                "frame",
-                ui.Box {
-                    w: .Fill
-                    h: .Fill
-                    style: v.style(ui.Style {
-                        pad: ui.Insets { left: inset, top: inset + slide, right: inset, bottom: inset }
-                    })
-                },
-                |mut v| {
-                    if pad_top { v.spacer("sp-t", .Fixed { pt: 0.0 }, .Fill) }
-                    v.row("row", ui.Box { w: .Fill, h: .Hug }, |mut v| {
-                        if pad_left { v.spacer("sp-l", .Fill, .Fixed { pt: 0.0 }) }
+
+            if spec.anchor is .Some(anc) {
+                let (ax, ay, slide_sign, avail_h) = anchored_position(
+                    vp.w, vp.h, anc, pop_w, est_h, spec.side, spec.align, 8.0, margin,
+                )
+                let slide_y = ui.nonneg_f32(ay + slide_sign * (1.0 - p) * 12.0)
+                let eff_max_h: f32 = if max_h > 0.0 && max_h < avail_h { max_h } else { avail_h }
+                v.col(
+                    "pos",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fill
+                        style: v.style(ui.Style {
+                            pad: ui.Insets { left: ax, top: slide_y, right: margin, bottom: margin }
+                        })
+                    },
+                    |mut v| {
                         let panel_st = v.style(ui.Style {
                             overlay: true
                             blocks_input: spec.open
@@ -111,52 +183,88 @@ pub fn popover<Msg: std.Clone>(
                             border: .Some(t.border)
                             radius: RADIUS
                             pad: ui.Insets.all(pad)
-                            shadow_blur: 8.0
+                            shadow_blur: 10.0
                             shadow_dy: 4.0
                             shadow_alpha: t.shadow_alpha_sm * p
                             opacity: p
                         })
                         if max_h > 0.0 {
-                            v.scroll(
-                                "panel",
-                                ui.Box { w: panel_w, h: .Hug, max_h, gap: 2.0, style: panel_st },
-                                |mut v| {
-                                    if !spec.open { v.describe(ui.DISABLED, "") }
-                                    body(mut v)
-                                },
-                            )
+                            v.scroll("panel", ui.Box { w: panel_w, h: .Hug, max_h: eff_max_h, gap: 4.0, style: panel_st }, |mut v| {
+                                if !spec.open { v.describe(ui.DISABLED, "") }
+                                body(mut v)
+                            })
                         } else {
-                            v.col(
-                                "panel",
-                                ui.Box { w: panel_w, h: .Hug, gap: 2.0, style: panel_st },
-                                |mut v| {
+                            v.col("panel", ui.Box { w: panel_w, h: .Hug, gap: 4.0, style: panel_st }, |mut v| {
+                                if !spec.open { v.describe(ui.DISABLED, "") }
+                                body(mut v)
+                            })
+                        }
+                    },
+                )
+            } else {
+                let (pad_top, pad_bottom, pad_left, pad_right) = popover_spacers(spec.side, spec.align)
+                let slide: f32 = (1.0 - p) * 10.0
+                v.col(
+                    "frame",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fill
+                        style: v.style(ui.Style {
+                            pad: ui.Insets { left: margin, top: margin + slide, right: margin, bottom: margin }
+                        })
+                    },
+                    |mut v| {
+                        if pad_top { v.spacer("sp-t", .Fixed { pt: 0.0 }, .Fill) }
+                        v.row("row", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                            if pad_left { v.spacer("sp-l", .Fill, .Fixed { pt: 0.0 }) }
+                            let panel_st = v.style(ui.Style {
+                                overlay: true
+                                blocks_input: spec.open
+                                bg: .Some(t.bg)
+                                border_w: 1.0
+                                border: .Some(t.border)
+                                radius: RADIUS
+                                pad: ui.Insets.all(pad)
+                                shadow_blur: 10.0
+                                shadow_dy: 4.0
+                                shadow_alpha: t.shadow_alpha_sm * p
+                                opacity: p
+                            })
+                            if max_h > 0.0 {
+                                v.scroll("panel", ui.Box { w: panel_w, h: .Hug, max_h, gap: 4.0, style: panel_st }, |mut v| {
                                     if !spec.open { v.describe(ui.DISABLED, "") }
                                     body(mut v)
-                                },
-                            )
-                        }
-                        if pad_right { v.spacer("sp-r", .Fill, .Fixed { pt: 0.0 }) }
-                    })
-                    if pad_bottom { v.spacer("sp-b", .Fixed { pt: 0.0 }, .Fill) }
-                },
-            )
+                                })
+                            } else {
+                                v.col("panel", ui.Box { w: panel_w, h: .Hug, gap: 4.0, style: panel_st }, |mut v| {
+                                    if !spec.open { v.describe(ui.DISABLED, "") }
+                                    body(mut v)
+                                })
+                            }
+                            if pad_right { v.spacer("sp-r", .Fill, .Fixed { pt: 0.0 }) }
+                        })
+                        if pad_bottom { v.spacer("sp-b", .Fixed { pt: 0.0 }, .Fill) }
+                    },
+                )
+            }
         },
     )
     let _ = move on_close
 }
 
-/// Configuration for `harmo.select`.
+/// Configuration for `harmo.select_trigger` and `harmo.select_popup`.
 pub struct SelectSpec {
     pub placeholder: str = "Select an option..."
     pub disabled: bool = false
-    /// Maximum height of the open option list in logical points.
+    /// Maximum height of the floating option listbox in logical points.
     pub max_list_height: f32 = 240.0
 }
 
-/// Harmo Select (`select.scss` + `popup.scss`): 34 pt bordered trigger matching `text_input`
-/// with trailing chevron, expanding a crisp Harmo option listbox with selected `primary_tint`
-/// highlight and trailing check icon. Out-of-bounds `selected` falls back to `spec.placeholder`.
-pub fn select<Msg>(
+/// Harmo Select trigger box (`select.scss`): 34 pt bordered control matching `text_input`
+/// with Harmo's morphing `expand_chevron` (+40 deg -> -40 deg). Delivers its exact screen
+/// `ui.Rect` to `on_toggle` on click/Enter/Space so `select_popup` floats directly beneath it
+/// with zero shift of surrounding layout.
+pub fn select_trigger<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     spec: SelectSpec,
@@ -164,129 +272,213 @@ pub fn select<Msg>(
     selected: Option<u64>,
     open: bool,
     t: Tokens,
-    move on_toggle: Msg,
-    pick: |u64| -> Msg,
+    on_toggle: |ui.Rect| -> Msg,
 ) {
     let has_sel = selected is .Some(ix) && ix < options.len()
     let is_open = open && !spec.disabled && options.len() > 0u64
+    let trig_id = v.scope_id().child(key)
+    let border_col = if is_open { t.primary } else { t.border }
 
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 6.0 }, |mut v| {
-        let trig_id = v.scope_id().child("trigger")
-        let border_col = if is_open { t.primary } else { t.border }
-        v.row(
-            "trigger",
-            ui.Box {
-                w: .Fill
-                h: .Fixed { pt: CONTROL_HEIGHT }
-                gap: SPACE_XS
-                align: .Center
-                style: v.style(ui.Style {
-                    bg: .Some(if spec.disabled { t.bg_secondary } else { t.bg })
-                    border_w: 1.0
-                    border: .Some(border_col)
-                    hover_border: if spec.disabled { .None } else { .Some(t.primary) }
-                    pressed_border: if spec.disabled { .None } else { .Some(t.primary) }
-                    radius: RADIUS
-                    pad: ui.Insets { left: 10.0, top: 0.0, right: SPACE_SM, bottom: 0.0 }
-                    opacity: if spec.disabled { OPACITY_DISABLED } else { 1.0 }
-                    focus_for: if spec.disabled { ui.NO_KEY } else { trig_id }
-                })
-            },
-            |mut v| {
-                if spec.disabled {
-                    let _ = move on_toggle
-                    v.describe(ui.DISABLED, spec.placeholder)
-                } else {
-                    v.on_click(move on_toggle)
-                    v.describe(if is_open { ui.EXPANDED } else { 0u8 }, "")
-                }
-                let txt_st = v.style(ui.Style {
-                    font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
-                    color: .Some(if has_sel { t.text } else { t.text_tertiary })
-                })
-                if selected is .Some(ix) && ix < options.len() {
-                    v.text_box("val", options[ix], .Fill, .Hug, txt_st)
-                } else {
-                    v.text_box("val", spec.placeholder, .Fill, .Hug, txt_st)
-                }
-                icon(
-                    mut v,
-                    "chev",
-                    if is_open { .ChevronUp } else { .ChevronDown },
-                    16.0,
-                    if spec.disabled { t.text_tertiary } else { t.text_secondary },
-                )
+    v.row(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Fixed { pt: CONTROL_HEIGHT }
+            gap: SPACE_XS
+            align: .Center
+            style: v.style(ui.Style {
+                bg: .Some(if spec.disabled { t.bg_secondary } else { t.bg })
+                border_w: 1.0
+                border: .Some(border_col)
+                hover_border: if spec.disabled { .None } else { .Some(t.primary) }
+                pressed_border: if spec.disabled { .None } else { .Some(t.primary) }
+                radius: RADIUS
+                pad: ui.Insets { left: 10.0, top: 0.0, right: 12.0, bottom: 0.0 }
+                opacity: if spec.disabled { OPACITY_DISABLED } else { 1.0 }
+                focus_for: if spec.disabled { ui.NO_KEY } else { trig_id }
+            })
+        },
+        |mut v| {
+            if spec.disabled {
+                v.describe(ui.DISABLED, spec.placeholder)
+            } else {
+                v.describe(if is_open { ui.EXPANDED } else { 0u8 }, "")
+            }
+            let txt_st = v.style(ui.Style {
+                font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+                color: .Some(if has_sel { t.text } else { t.text_tertiary })
+            })
+            if selected is .Some(ix) && ix < options.len() {
+                v.text_box("val", options[ix], .Fill, .Hug, txt_st)
+            } else {
+                v.text_box("val", spec.placeholder, .Fill, .Hug, txt_st)
+            }
+            expand_chevron(
+                mut v,
+                "chev",
+                is_open,
+                16.0,
+                if spec.disabled { t.text_tertiary } else { t.text_secondary },
+            )
+        },
+    )
+    if !spec.disabled {
+        v.on_input_masked(
+            ui.InputMask.of(.Down).with(.Key),
+            |move ev| match ev.kind {
+                .Down { button: .Left, .. } => .Send(on_toggle(ev.rect))
+                .Key { key: .Enter | .Space, repeat: false } => .Send(on_toggle(ev.rect))
+                _ => .Pass
             },
         )
-        if is_open {
-            let max_h: f32 = if spec.max_list_height > 0.0 { spec.max_list_height } else { 240.0 }
-            v.scroll(
-                "list",
+    }
+}
+
+/// Floating Harmo Select option listbox (`select.scss` + `popup.scss`): mount inside your root
+/// `v.stack` alongside `dialog`/`toaster`. Anchors directly below `anchor` (matching trigger
+/// width, auto-flipping above if near bottom), animates in 200ms / out 150ms with 12 pt slide
+/// and fade, dismisses on outside click or Escape, and never moves sibling controls.
+pub fn select_popup<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    spec: SelectSpec,
+    options: [str],
+    selected: Option<u64>,
+    open: bool,
+    anchor: Option<ui.Rect>,
+    t: Tokens,
+    move on_close: Msg,
+    pick: |u64| -> Msg,
+) {
+    let want_open = open && !spec.disabled && options.len() > 0u64 && anchor is .Some(_)
+    let p = ui.clamp01(v.spring(key, if want_open { 1.0 } else { 0.0 }, MOTION_NORMAL))
+    if !want_open && p <= 0.002 {
+        let _ = move on_close
+        return
+    }
+    let .Some(anc) = anchor else {
+        let _ = move on_close
+        return
+    }
+    let vp = v.vp()
+    let margin: f32 = 8.0
+    let max_w = ui.nonneg_f32(vp.w - margin * 2.0)
+    let raw_w: f32 = if anc.w > 128.0 { anc.w } else { 220.0 }
+    let pop_w: f32 = if raw_w < max_w { raw_w } else { max_w }
+    let max_list_h: f32 = if spec.max_list_height > 0.0 { spec.max_list_height } else { 240.0 }
+    let content_h: f32 = options.len().to_f32() * 36.0 + 8.0
+    let est_h: f32 = if content_h < max_list_h { content_h } else { max_list_h }
+
+    let (ax, ay, slide_sign, avail_h) = anchored_position(
+        vp.w, vp.h, anc, pop_w, est_h, .Bottom, .Start, 8.0, margin,
+    )
+    let slide_y = ui.nonneg_f32(ay + slide_sign * (1.0 - p) * 12.0)
+    let eff_max_h: f32 = if max_list_h < avail_h { max_list_h } else { avail_h }
+
+    v.stack(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Fill
+            style: v.style(ui.Style {
+                overlay: true
+                blocks_input: want_open
+                bg: .Some(ui.Color.clear())
+            })
+        },
+        |mut v| {
+            if want_open {
+                v.key(.Escape, ui.Mods {}, on_close.clone())
+            }
+            v.rect(
+                "backdrop",
+                ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) },
+            )
+            if want_open { v.on_click(on_close.clone()) }
+            v.decorative()
+
+            v.col(
+                "pos",
                 ui.Box {
                     w: .Fill
-                    h: .Hug
-                    max_h
-                    gap: 2.0
+                    h: .Fill
                     style: v.style(ui.Style {
-                        overlay: true
-                        blocks_input: false
-                        bg: .Some(t.bg)
-                        border_w: 1.0
-                        border: .Some(t.border)
-                        radius: RADIUS
-                        pad: ui.Insets.all(4.0)
-                        shadow_blur: 8.0
-                        shadow_dy: 4.0
-                        shadow_alpha: t.shadow_alpha_sm
+                        pad: ui.Insets { left: ax, top: slide_y, right: margin, bottom: margin }
                     })
                 },
                 |mut v| {
-                    for i in 0..options.len() {
-                        let is_sel = selected is .Some(ix) && ix == i
-                        v.row_ix(
-                            i,
-                            ui.Box {
-                                w: .Fill
-                                h: .Fixed { pt: 34.0 }
-                                gap: SPACE_XS
-                                align: .Center
-                                style: v.style(ui.Style {
-                                    bg: .Some(if is_sel { t.primary_tint } else { ui.Color.clear() })
-                                    hover_bg: .Some(if is_sel { t.primary_tint } else { t.bg_hover })
-                                    pressed_bg: .Some(t.bg_active)
-                                    radius: RADIUS_SM
-                                    pad: ui.Insets.xy(SPACE_XS, 0.0)
-                                })
-                            },
-                            |mut v| {
-                                v.on_click(pick(i))
-                                v.describe(
-                                    if is_sel { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE },
-                                    options[i],
-                                )
-                                v.text_box(
-                                    "l",
-                                    options[i],
-                                    .Fill,
-                                    .Hug,
-                                    v.style(ui.Style {
-                                        font: ui.Font.sized(
-                                            FONT_SM,
-                                            if is_sel { ui.FACE_MEDIUM } else { ui.FACE_REGULAR },
+                    v.scroll(
+                        "list",
+                        ui.Box {
+                            w: .Fixed { pt: pop_w }
+                            h: .Hug
+                            max_h: eff_max_h
+                            gap: 2.0
+                            style: v.style(ui.Style {
+                                overlay: true
+                                blocks_input: want_open
+                                bg: .Some(t.bg)
+                                border_w: 1.0
+                                border: .Some(t.border)
+                                radius: RADIUS
+                                pad: ui.Insets.all(4.0)
+                                shadow_blur: 10.0
+                                shadow_dy: 4.0
+                                shadow_alpha: t.shadow_alpha_sm * p
+                                opacity: p
+                            })
+                        },
+                        |mut v| {
+                            if !want_open { v.describe(ui.DISABLED, "") }
+                            for i in 0..options.len() {
+                                let is_sel = selected is .Some(ix) && ix == i
+                                v.row_ix(
+                                    i,
+                                    ui.Box {
+                                        w: .Fill
+                                        h: .Fixed { pt: 34.0 }
+                                        gap: SPACE_XS
+                                        align: .Center
+                                        style: v.style(ui.Style {
+                                            bg: .Some(if is_sel { t.primary_tint } else { ui.Color.clear() })
+                                            hover_bg: .Some(if is_sel { t.primary_tint } else { t.bg_hover })
+                                            pressed_bg: .Some(t.bg_active)
+                                            radius: RADIUS_SM
+                                            pad: ui.Insets.xy(SPACE_XS, 0.0)
+                                        })
+                                    },
+                                    |mut v| {
+                                        v.on_click(pick(i))
+                                        v.describe(
+                                            if is_sel { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE },
+                                            options[i],
                                         )
-                                        color: .Some(if is_sel { t.primary } else { t.text })
-                                    }),
+                                        v.text_box(
+                                            "l",
+                                            options[i],
+                                            .Fill,
+                                            .Hug,
+                                            v.style(ui.Style {
+                                                font: ui.Font.sized(
+                                                    FONT_SM,
+                                                    if is_sel { ui.FACE_MEDIUM } else { ui.FACE_REGULAR },
+                                                )
+                                                color: .Some(if is_sel { t.primary } else { t.text })
+                                            }),
+                                        )
+                                        if is_sel {
+                                            icon(mut v, "ck", .Check, 16.0, t.primary)
+                                        }
+                                    },
                                 )
-                                if is_sel {
-                                    icon(mut v, "ck", .Check, 16.0, t.primary)
-                                }
-                            },
-                        )
-                    }
+                            }
+                        },
+                    )
                 },
             )
-        }
-    })
+        },
+    )
+    let _ = move on_close
 }
 
 /// One entry inside `harmo.dropdown_menu` (`dropdown-menu.scss`).
@@ -303,22 +495,38 @@ pub enum MenuItem {
 }
 
 /// Configuration for `harmo.dropdown_menu`.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub struct DropdownMenuSpec {
     pub open: bool = false
-    pub width: f32 = 220.0
+    /// Screen rectangle of the trigger button (captured via `menu_button` / `anchor_button`).
+    pub anchor: Option<ui.Rect> = .None
+    pub width: f32 = 248.0
     pub max_height: f32 = 360.0
     pub side: PopoverSide = .Bottom
     pub align: PopoverAlign = .Start
-    pub inset: f32 = 12.0
+    pub inset: f32 = 8.0
+}
+
+priv fn estimate_menu_height(items: [MenuItem], max_h: f32) -> f32 {
+    let h: f32 = 10.0
+    for i in 0..items.len() {
+        match items[i] {
+            .Separator => h += 9.0
+            .GroupLabel { .. } => h += 28.0
+            .Action { .. } => h += 36.0
+        }
+    }
+    if h < max_h { h } else { max_h }
 }
 
 priv fn draw_menu_items<Msg>(
     mut v: ui.View<Msg>,
     items: [MenuItem],
+    panel_w: f32,
     t: Tokens,
     on_select: |u64| -> Msg,
 ) {
+    let item_font = ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
     for i in 0..items.len() {
         match items[i] {
             .Separator => {
@@ -337,7 +545,7 @@ priv fn draw_menu_items<Msg>(
                         w: .Fill
                         h: .Hug
                         style: v.style(ui.Style {
-                            pad: ui.Insets { left: SPACE_XS, top: SPACE_XS, right: SPACE_XS, bottom: SPACE_2XS }
+                            pad: ui.Insets { left: SPACE_XS, top: 8.0, right: SPACE_XS, bottom: 4.0 }
                         })
                     },
                     |mut v| {
@@ -361,6 +569,14 @@ priv fn draw_menu_items<Msg>(
                     t.text_secondary
                 }
                 let hov_bg = if destructive { t.danger_bg } else { t.bg_hover }
+                let icon_reserve: f32 = if maybe_ic is .Some(_) { 28.0 } else { 0.0 }
+                let kbd_reserve: f32 = if shortcut != "" {
+                    v.measure_text(shortcut, ui.Font.sized(FONT_XS, ui.FACE_MEDIUM)) + 24.0
+                } else {
+                    0.0
+                }
+                let label_w = ui.nonneg_f32(panel_w - 36.0 - icon_reserve - kbd_reserve)
+                let fitted = text_fit(mut v, label, item_font, label_w)
                 v.row_ix(
                     i,
                     ui.Box {
@@ -387,16 +603,16 @@ priv fn draw_menu_items<Msg>(
                         if maybe_ic is .Some(ic) {
                             icon(mut v, "ic", ic, 18.0, fg)
                         }
-                        v.text_box(
+                        v.text(
                             "l",
-                            label,
-                            .Fill,
-                            .Hug,
+                            fitted,
                             v.style(ui.Style {
-                                font: ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+                                font: item_font
+                                text_trim: .Cap
                                 color: .Some(fg)
                             }),
                         )
+                        v.space()
                         if shortcut != "" {
                             kbd(mut v, "k", shortcut, t)
                         }
@@ -407,9 +623,10 @@ priv fn draw_menu_items<Msg>(
     }
 }
 
-/// Harmo Dropdown / Action Menu (`dropdown-menu.scss`): overlay menu with 4 pt padding,
-/// 34 pt action rows, optional leading 18 pt SDF icon, trailing `kbd` shortcut chip, accent
-/// `GroupLabel` headings, full-bleed 1 pt `Separator` rules, and destructive danger hover tint.
+/// Harmo Dropdown / Action Menu (`dropdown-menu.scss`): anchored 8 pt directly below/above its
+/// trigger button (`spec.anchor`), 4 pt outer padding, single-line 34 pt action rows with `text_fit`,
+/// leading 18 pt SDF icon, trailing `kbd` shortcut chip, accent `GroupLabel`, 1 pt `Separator`,
+/// destructive danger hover tint, and Harmo 200ms/150ms fade + slide motion.
 pub fn dropdown_menu<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -424,19 +641,19 @@ pub fn dropdown_menu<Msg: std.Clone>(
         let _ = move on_close
         return
     }
-    let clamped_w: f32 = if spec.width < 128.0 {
-        128.0
-    } else if spec.width > 320.0 {
-        320.0
+    let vp = v.vp()
+    let clamped_w: f32 = if spec.width < 160.0 {
+        160.0
+    } else if spec.width > 340.0 {
+        340.0
     } else {
         spec.width
     }
-    let inset = ui.nonneg_f32(spec.inset)
-    let vp_max = ui.nonneg_f32(v.vp().w - inset * 2.0)
+    let margin = if spec.inset > 0.0 { spec.inset } else { 8.0 }
+    let vp_max = ui.nonneg_f32(vp.w - margin * 2.0)
     let panel_w: f32 = if clamped_w < vp_max { clamped_w } else { vp_max }
     let max_h: f32 = if spec.max_height > 0.0 { spec.max_height } else { 360.0 }
-    let (pad_top, pad_bottom, pad_left, pad_right) = popover_spacers(spec.side, spec.align)
-    let slide: f32 = (1.0 - p) * 10.0
+    let est_h = estimate_menu_height(items, max_h)
 
     v.stack(
         key,
@@ -460,25 +677,28 @@ pub fn dropdown_menu<Msg: std.Clone>(
             if spec.open { v.on_click(on_close.clone()) }
             v.decorative()
 
-            v.col(
-                "frame",
-                ui.Box {
-                    w: .Fill
-                    h: .Fill
-                    style: v.style(ui.Style {
-                        pad: ui.Insets { left: inset, top: inset + slide, right: inset, bottom: inset }
-                    })
-                },
-                |mut v| {
-                    if pad_top { v.spacer("sp-t", .Fixed { pt: 0.0 }, .Fill) }
-                    v.row("row", ui.Box { w: .Fill, h: .Hug }, |mut v| {
-                        if pad_left { v.spacer("sp-l", .Fill, .Fixed { pt: 0.0 }) }
+            if spec.anchor is .Some(anc) {
+                let (ax, ay, slide_sign, avail_h) = anchored_position(
+                    vp.w, vp.h, anc, panel_w, est_h, spec.side, spec.align, 8.0, margin,
+                )
+                let slide_y = ui.nonneg_f32(ay + slide_sign * (1.0 - p) * 12.0)
+                let eff_max_h: f32 = if max_h < avail_h { max_h } else { avail_h }
+                v.col(
+                    "pos",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fill
+                        style: v.style(ui.Style {
+                            pad: ui.Insets { left: ax, top: slide_y, right: margin, bottom: margin }
+                        })
+                    },
+                    |mut v| {
                         v.scroll(
                             "panel",
                             ui.Box {
                                 w: .Fixed { pt: panel_w }
                                 h: .Hug
-                                max_h
+                                max_h: eff_max_h
                                 gap: 2.0
                                 style: v.style(ui.Style {
                                     overlay: true
@@ -488,7 +708,7 @@ pub fn dropdown_menu<Msg: std.Clone>(
                                     border: .Some(t.border)
                                     radius: RADIUS
                                     pad: ui.Insets.all(4.0)
-                                    shadow_blur: 8.0
+                                    shadow_blur: 10.0
                                     shadow_dy: 4.0
                                     shadow_alpha: t.shadow_alpha_sm * p
                                     opacity: p
@@ -496,14 +716,59 @@ pub fn dropdown_menu<Msg: std.Clone>(
                             },
                             |mut v| {
                                 if !spec.open { v.describe(ui.DISABLED, "") }
-                                draw_menu_items(mut v, items, t, on_select)
+                                draw_menu_items(mut v, items, panel_w, t, on_select)
                             },
                         )
-                        if pad_right { v.spacer("sp-r", .Fill, .Fixed { pt: 0.0 }) }
-                    })
-                    if pad_bottom { v.spacer("sp-b", .Fixed { pt: 0.0 }, .Fill) }
-                },
-            )
+                    },
+                )
+            } else {
+                let (pad_top, pad_bottom, pad_left, pad_right) = popover_spacers(spec.side, spec.align)
+                let slide: f32 = (1.0 - p) * 10.0
+                v.col(
+                    "frame",
+                    ui.Box {
+                        w: .Fill
+                        h: .Fill
+                        style: v.style(ui.Style {
+                            pad: ui.Insets { left: margin, top: margin + slide, right: margin, bottom: margin }
+                        })
+                    },
+                    |mut v| {
+                        if pad_top { v.spacer("sp-t", .Fixed { pt: 0.0 }, .Fill) }
+                        v.row("row", ui.Box { w: .Fill, h: .Hug }, |mut v| {
+                            if pad_left { v.spacer("sp-l", .Fill, .Fixed { pt: 0.0 }) }
+                            v.scroll(
+                                "panel",
+                                ui.Box {
+                                    w: .Fixed { pt: panel_w }
+                                    h: .Hug
+                                    max_h
+                                    gap: 2.0
+                                    style: v.style(ui.Style {
+                                        overlay: true
+                                        blocks_input: spec.open
+                                        bg: .Some(t.bg)
+                                        border_w: 1.0
+                                        border: .Some(t.border)
+                                        radius: RADIUS
+                                        pad: ui.Insets.all(4.0)
+                                        shadow_blur: 10.0
+                                        shadow_dy: 4.0
+                                        shadow_alpha: t.shadow_alpha_sm * p
+                                        opacity: p
+                                    })
+                                },
+                                |mut v| {
+                                    if !spec.open { v.describe(ui.DISABLED, "") }
+                                    draw_menu_items(mut v, items, panel_w, t, on_select)
+                                },
+                            )
+                            if pad_right { v.spacer("sp-r", .Fill, .Fixed { pt: 0.0 }) }
+                        })
+                        if pad_bottom { v.spacer("sp-b", .Fixed { pt: 0.0 }, .Fill) }
+                    },
+                )
+            }
         },
     )
     let _ = move on_close
@@ -517,77 +782,164 @@ pub enum TooltipVariant { Default, Hint }
 pub struct TooltipSpec {
     pub text: str
     pub visible: bool = false
+    /// Screen rectangle of the hovered/focused trigger (captured via `tooltip_trigger`).
+    /// When mounted in root `v.stack`, floats cleanly over the UI with zero card expansion.
+    pub anchor: Option<ui.Rect> = .None
     pub variant: TooltipVariant = .Default
-    pub side: PopoverSide = .Bottom
+    pub side: PopoverSide = .Top
     pub max_width: f32 = 240.0
 }
 
-/// Harmo Tooltip (`tooltip.scss`): decorative floating pill (`Default` high-contrast surface
-/// or `Hint` bordered card) with subtle enter slide and non-blocking pointer pass-through.
+/// Wraps any control so pointer hover or keyboard focus delivers its exact screen `ui.Rect`
+/// once to `on_enter` (and `on_leave` on exit) for zero-layout-shift floating `harmo.tooltip`.
+pub fn tooltip_trigger<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    active: bool,
+    on_enter: |ui.Rect| -> Msg,
+    move on_leave: Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let g = v.open_row(key, ui.Box { w: .Hug, h: .Hug })
+    body(mut v)
+    v.end(move g)
+    v.on_input_masked(
+        ui.InputMask.of(.Move).with(.Leave).with(.Focus).with(.Blur),
+        |move ev| match ev.kind {
+            .Move | .Focus => if active { .Pass } else { .Send(on_enter(ev.rect)) }
+            .Leave | .Blur => if active { .Send(on_leave.clone()) } else { .Pass }
+            _ => .Pass
+        },
+    )
+    let _ = move on_leave
+}
+
+/// Floating Harmo Tooltip (`tooltip.scss`): decorative pill (`Default` inverted high-contrast
+/// surface or `Hint` bordered card) anchored 8 pt above/below its trigger with auto edge flip,
+/// 150ms fade + 4 pt slide, pointer pass-through, and zero layout shift of underlying cards.
 pub fn tooltip<Msg>(mut v: ui.View<Msg>, key: str, spec: TooltipSpec, t: Tokens) {
-    if !spec.visible || spec.text == "" { return }
+    let want = spec.visible && spec.text != ""
+    let p = ui.clamp01(v.spring(key, if want { 1.0 } else { 0.0 }, MOTION_FAST))
+    if !want && p <= 0.002 { return }
     let max_w: f32 = if spec.max_width > 0.0 {
         spec.max_width
     } else if spec.variant is .Hint {
-        280.0
+        260.0
     } else {
         240.0
     }
-    let enter_dy: f32 = match spec.side {
-        .Top => 4.0
-        .Bottom => -4.0
-        .Left | .Right => 0.0
-    }
-    let (bg_col, fg_col, border_col, font_pt, pad) = match spec.variant {
+    let (bg_col, fg_col, border_col, font_pt, pad_x, pad_y): (ui.Color, ui.Color, ui.Color, f32, f32, f32) = match spec.variant {
         .Default => (
             if t.mode.is_dark() { rgb(0x252732u32) } else { t.text },
             if t.mode.is_dark() { t.text } else { t.bg },
             if t.mode.is_dark() { t.border } else { ui.Color.clear() },
-            FONT_SM,
-            ui.Insets.xy(8.0, SPACE_2XS),
+            FONT_XS,
+            10.0,
+            6.0,
         )
         .Hint => (
             t.bg,
             t.text_secondary,
             t.border,
             FONT_XS,
-            ui.Insets.xy(SPACE_XS, 8.0),
+            10.0,
+            8.0,
         )
     }
-    v.row(
-        key,
-        ui.Box {
-            w: .Hug
-            h: .Hug
-            max_w
-            style: v.style(ui.Style {
-                overlay: true
-                blocks_input: false
-                bg: .Some(bg_col)
-                border_w: 1.0
-                border: .Some(border_col)
-                radius: RADIUS
-                pad
-                shadow_blur: 8.0
-                shadow_dy: 4.0
-                shadow_alpha: t.shadow_alpha_sm
-                enter_dy
-            })
-        },
-        |mut v| {
-            v.decorative()
-            v.text_box(
-                "t",
-                spec.text,
-                .Hug,
-                .Hug,
-                v.style(ui.Style {
-                    font: ui.Font.sized(font_pt, ui.FACE_REGULAR)
-                    color: .Some(fg_col)
-                }),
-            )
-        },
-    )
+    let font = ui.Font.sized(font_pt, ui.FACE_REGULAR)
+    let raw_tw = v.measure_text(spec.text, font) + pad_x * 2.0 + 6.0
+    let tip_w: f32 = if raw_tw < max_w { raw_tw } else { max_w }
+    let lines: f32 = if raw_tw > max_w && max_w > 40.0 {
+        std.f64.ceil((raw_tw / (max_w - pad_x * 2.0)).to_f64()).to_f32()
+    } else {
+        1.0
+    }
+    let est_h: f32 = lines * (font_pt * 1.38) + pad_y * 2.0 + 2.0
+
+    if spec.anchor is .Some(anc) {
+        let vp = v.vp()
+        let (tx, ty, slide_sign, _) = anchored_position(
+            vp.w, vp.h, anc, tip_w, est_h, spec.side, .Center, 8.0, 8.0,
+        )
+        let slide_y = ui.nonneg_f32(ty + slide_sign * (1.0 - p) * 5.0)
+        v.col(
+            key,
+            ui.Box {
+                w: .Fill
+                h: .Fill
+                style: v.style(ui.Style {
+                    overlay: true
+                    blocks_input: false
+                    pad: ui.Insets { left: tx, top: slide_y, right: 8.0, bottom: 8.0 }
+                })
+            },
+            |mut v| {
+                v.decorative()
+                v.row(
+                    "pill",
+                    ui.Box {
+                        w: .Fixed { pt: tip_w }
+                        h: .Hug
+                        style: v.style(ui.Style {
+                            overlay: true
+                            blocks_input: false
+                            bg: .Some(bg_col)
+                            border_w: 1.0
+                            border: .Some(border_col)
+                            radius: RADIUS
+                            pad: ui.Insets.xy(pad_x, pad_y)
+                            shadow_blur: 8.0
+                            shadow_dy: 4.0
+                            shadow_alpha: t.shadow_alpha_sm * p
+                            opacity: p
+                        })
+                    },
+                    |mut v| {
+                        v.decorative()
+                        v.text_box(
+                            "t",
+                            spec.text,
+                            .Fill,
+                            .Hug,
+                            v.style(ui.Style { font, color: .Some(fg_col) }),
+                        )
+                    },
+                )
+            },
+        )
+    } else {
+        v.row(
+            key,
+            ui.Box {
+                w: .Hug
+                h: .Hug
+                max_w
+                style: v.style(ui.Style {
+                    overlay: true
+                    blocks_input: false
+                    bg: .Some(bg_col)
+                    border_w: 1.0
+                    border: .Some(border_col)
+                    radius: RADIUS
+                    pad: ui.Insets.xy(pad_x, pad_y)
+                    shadow_blur: 8.0
+                    shadow_dy: 4.0
+                    shadow_alpha: t.shadow_alpha_sm * p
+                    opacity: p
+                })
+            },
+            |mut v| {
+                v.decorative()
+                v.text_box(
+                    "t",
+                    spec.text,
+                    .Hug,
+                    .Hug,
+                    v.style(ui.Style { font, color: .Some(fg_col) }),
+                )
+            },
+        )
+    }
 }
 
 /// One searchable command entry for `harmo.command_palette` (`command-menu.scss`).
@@ -604,17 +956,17 @@ pub struct CommandItem {
 pub struct CommandPaletteSpec {
     pub open: bool = false
     pub query: str = ""
-    pub placeholder: str = "Type a command or search..."
+    pub placeholder: str = "Search commands..."
     pub empty_title: str = "No matching commands"
-    pub max_width: f32 = 600.0
-    pub max_list_height: f32 = 340.0
+    pub max_width: f32 = 620.0
+    pub max_list_height: f32 = 348.0
 }
 
 priv fn ascii_lower_byte(b: u8) -> u8 {
     if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
 }
 
-/// Case-insensitive ASCII substring test used by `command_palette` and `filter_commands`.
+/// Case-insensitive ASCII substring test used by `command_palette`.
 pub fn contains_ascii_ci(haystack: str, needle: str) -> bool {
     let nb = std.bytes.of_str(needle)
     let nv = nb.view_of()
@@ -713,9 +1065,10 @@ pub fn command_trigger<Msg>(
     )
 }
 
-/// Harmo Command Palette (`command-menu.scss`): top-anchored instant-open keyboard command
-/// dialog (`max_w: 600pt`) with built-in case-insensitive filtering, Up/Down keyboard selection,
-/// Enter execution, Escape / backdrop close, group labels, and keyboard-hint footer.
+/// Raycast-grade Harmo Command Palette (`command-menu.scss`): top-anchored instant-open keyboard
+/// launcher (`max_w: 620pt`) with generous 52 pt search bar, calm section headings, crisp
+/// single-line 40 pt rows with 26x26 icon tiles & inline muted subtitles, Up/Down/Enter/Escape
+/// navigation, and a subtle tinted footer showing match count and keycap hints.
 pub fn command_palette<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
@@ -734,9 +1087,9 @@ pub fn command_palette<Msg: std.Clone>(
     }
     let vp_w = v.vp().w
     let vp_h = v.vp().h
-    let top_pad: f32 = if vp_h * 0.12 < 96.0 { ui.nonneg_f32(vp_h * 0.12) } else { 96.0 }
-    let max_w: f32 = if spec.max_width > 0.0 { spec.max_width } else { 600.0 }
-    let max_h: f32 = if spec.max_list_height > 0.0 { spec.max_list_height } else { 340.0 }
+    let top_pad: f32 = if vp_h * 0.11 < 86.0 { ui.nonneg_f32(vp_h * 0.11) } else { 86.0 }
+    let max_w: f32 = if spec.max_width > 0.0 { spec.max_width } else { 620.0 }
+    let max_h: f32 = if spec.max_list_height > 0.0 { spec.max_list_height } else { 348.0 }
     let avail_w = ui.nonneg_f32(vp_w - SPACE_SM * 2.0)
     let panel_w: f32 = if max_w < avail_w { max_w } else { avail_w }
 
@@ -769,6 +1122,9 @@ pub fn command_palette<Msg: std.Clone>(
         color: .Some(if has_query { t.text } else { t.text_tertiary })
         caret_ink: .Some(t.text)
     })
+    let lbl_font = ui.Font.sized(FONT_SM, ui.FACE_REGULAR)
+    let lbl_active_font = ui.Font.sized(FONT_SM, ui.FACE_MEDIUM)
+    let sub_font = ui.Font.sized(FONT_XS, ui.FACE_REGULAR)
 
     v.stack(
         key,
@@ -812,9 +1168,10 @@ pub fn command_palette<Msg: std.Clone>(
                                 bg: .Some(t.bg)
                                 border_w: 1.0
                                 border: .Some(t.border)
-                                radius: RADIUS
-                                shadow_blur: 12.0
-                                shadow_dy: 6.0
+                                radius: 10.0
+                                clip_children: true
+                                shadow_blur: 20.0
+                                shadow_dy: 8.0
                                 shadow_alpha: t.shadow_alpha_sm
                             })
                         },
@@ -827,18 +1184,18 @@ pub fn command_palette<Msg: std.Clone>(
                                 v.key(.Enter, ui.Mods {}, on_select(cid))
                             }
 
-                            // Top search input row
+                            // Generous Raycast-style 52 pt top search header
                             v.row(
                                 "search-row",
                                 ui.Box {
                                     w: .Fill
-                                    h: .Hug
-                                    gap: SPACE_XS
+                                    h: .Fixed { pt: 52.0 }
+                                    gap: 12.0
                                     align: .Center
-                                    style: v.style(ui.Style { pad: ui.Insets.xy(SPACE_SM, SPACE_XS) })
+                                    style: v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
                                 },
                                 |mut v| {
-                                    icon(mut v, "ic", .Search, 18.0, t.border_control)
+                                    icon(mut v, "ic", .Search, 18.0, t.text_tertiary)
                                     v.field(
                                         "q",
                                         spec.placeholder,
@@ -852,11 +1209,12 @@ pub fn command_palette<Msg: std.Clone>(
                                         v.on_key(.Enter, ui.Mods {}, on_select(cid))
                                     }
                                     v.on_key(.Escape, ui.Mods {}, on_close.clone())
+                                    kbd(mut v, "esc-hint", "Esc", t)
                                 },
                             )
                             divider(mut v, "d-top", t)
 
-                            // Filtered command results
+                            // Filtered command list
                             if total_matches == 0u64 {
                                 v.col(
                                     "empty",
@@ -864,7 +1222,7 @@ pub fn command_palette<Msg: std.Clone>(
                                         w: .Fill
                                         h: .Hug
                                         align: .Center
-                                        style: v.style(ui.Style { pad: ui.Insets.xy(SPACE_SM, SPACE_MD) })
+                                        style: v.style(ui.Style { pad: ui.Insets.xy(SPACE_SM, SPACE_LG) })
                                     },
                                     |mut v| {
                                         v.text(
@@ -885,7 +1243,7 @@ pub fn command_palette<Msg: std.Clone>(
                                         h: .Hug
                                         max_h
                                         gap: 2.0
-                                        style: v.style(ui.Style { pad: ui.Insets.all(6.0) })
+                                        style: v.style(ui.Style { pad: ui.Insets.all(8.0) })
                                     },
                                     |mut v| {
                                         let match_pos: u64 = 0u64
@@ -893,11 +1251,29 @@ pub fn command_palette<Msg: std.Clone>(
                                         for i in 0..items.len() {
                                             if !command_matches(items[i], spec.query) { continue }
                                             let is_active = match_pos == active_idx
+                                            let is_first = match_pos == 0u64
                                             let show_group = items[i].group != "" && match last_group_idx {
                                                 .None => true
                                                 .Some(prev) => items[i].group != items[prev].group
                                             }
                                             if show_group { last_group_idx = .Some(i) }
+                                            let row_font = if is_active { lbl_active_font } else { lbl_font }
+                                            let has_icon = items[i].icon is .Some(_)
+                                            let has_kbd = items[i].shortcut != ""
+                                            let icon_w: f32 = if has_icon { 36.0 } else { 0.0 }
+                                            let kbd_w: f32 = if has_kbd {
+                                                v.measure_text(items[i].shortcut, ui.Font.sized(FONT_XS, ui.FACE_MEDIUM)) + 24.0
+                                            } else {
+                                                0.0
+                                            }
+                                            let inner_w = ui.nonneg_f32(panel_w - 44.0 - icon_w - kbd_w)
+                                            let lbl_w = v.measure_text(items[i].label, row_font)
+                                            let sub_avail = ui.nonneg_f32(inner_w - lbl_w - 14.0)
+                                            let fitted_sub = if items[i].description != "" && sub_avail > 48.0 {
+                                                text_fit(mut v, items[i].description, sub_font, sub_avail)
+                                            } else {
+                                                ""
+                                            }
                                             v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
                                                 if show_group {
                                                     v.row(
@@ -906,7 +1282,12 @@ pub fn command_palette<Msg: std.Clone>(
                                                             w: .Fill
                                                             h: .Hug
                                                             style: v.style(ui.Style {
-                                                                pad: ui.Insets { left: SPACE_XS, top: 8.0, right: SPACE_XS, bottom: 4.0 }
+                                                                pad: ui.Insets {
+                                                                    left: 10.0
+                                                                    top: if is_first { 4.0 } else { 10.0 }
+                                                                    right: 10.0
+                                                                    bottom: 4.0
+                                                                }
                                                             })
                                                         },
                                                         |mut v| {
@@ -914,8 +1295,8 @@ pub fn command_palette<Msg: std.Clone>(
                                                                 "gt",
                                                                 items[i].group,
                                                                 v.style(ui.Style {
-                                                                    font: ui.Font.sized(FONT_3XS, ui.FACE_BOLD)
-                                                                    color: .Some(t.primary)
+                                                                    font: ui.Font.sized(FONT_3XS, ui.FACE_SEMIBOLD)
+                                                                    color: .Some(t.text_tertiary)
                                                                 }),
                                                             )
                                                         },
@@ -925,15 +1306,15 @@ pub fn command_palette<Msg: std.Clone>(
                                                     "item",
                                                     ui.Box {
                                                         w: .Fill
-                                                        h: .Hug
-                                                        gap: SPACE_XS
+                                                        h: .Fixed { pt: 40.0 }
+                                                        gap: 10.0
                                                         align: .Center
                                                         style: v.style(ui.Style {
                                                             bg: .Some(if is_active { t.bg_hover } else { ui.Color.clear() })
                                                             hover_bg: .Some(t.bg_hover)
                                                             pressed_bg: .Some(t.bg_active)
-                                                            radius: RADIUS_SM
-                                                            pad: ui.Insets.xy(SPACE_XS, 8.0)
+                                                            radius: 6.0
+                                                            pad: ui.Insets.xy(10.0, 0.0)
                                                         })
                                                     },
                                                     |mut v| {
@@ -943,42 +1324,52 @@ pub fn command_palette<Msg: std.Clone>(
                                                             items[i].label,
                                                         )
                                                         if items[i].icon is .Some(ic) {
-                                                            icon(
-                                                                mut v,
-                                                                "ic",
-                                                                ic,
-                                                                18.0,
-                                                                if is_active { t.primary } else { t.text_secondary },
+                                                            v.row(
+                                                                "ic-tile",
+                                                                ui.Box {
+                                                                    w: .Fixed { pt: 26.0 }
+                                                                    h: .Fixed { pt: 26.0 }
+                                                                    align: .Center
+                                                                    justify: .Center
+                                                                    style: v.style(ui.Style {
+                                                                        bg: .Some(if is_active { t.primary_tint } else { t.bg_secondary })
+                                                                        radius: 6.0
+                                                                    })
+                                                                },
+                                                                |mut v| {
+                                                                    v.decorative()
+                                                                    icon(
+                                                                        mut v,
+                                                                        "ic",
+                                                                        ic,
+                                                                        15.0,
+                                                                        if is_active { t.primary } else { t.text_secondary },
+                                                                    )
+                                                                },
                                                             )
                                                         }
-                                                        v.col("copy", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
-                                                            v.text_box(
-                                                                "l",
-                                                                items[i].label,
-                                                                .Fill,
-                                                                .Hug,
+                                                        v.text(
+                                                            "l",
+                                                            items[i].label,
+                                                            v.style(ui.Style {
+                                                                font: row_font
+                                                                text_trim: .Cap
+                                                                color: .Some(t.text)
+                                                            }),
+                                                        )
+                                                        if fitted_sub != "" {
+                                                            v.text(
+                                                                "d",
+                                                                fitted_sub,
                                                                 v.style(ui.Style {
-                                                                    font: ui.Font.sized(
-                                                                        FONT_SM,
-                                                                        if is_active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR },
-                                                                    )
-                                                                    color: .Some(t.text)
+                                                                    font: sub_font
+                                                                    text_trim: .Cap
+                                                                    color: .Some(t.text_tertiary)
                                                                 }),
                                                             )
-                                                            if items[i].description != "" {
-                                                                v.text_box(
-                                                                    "d",
-                                                                    items[i].description,
-                                                                    .Fill,
-                                                                    .Hug,
-                                                                    v.style(ui.Style {
-                                                                        font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR)
-                                                                        color: .Some(t.text_tertiary)
-                                                                    }),
-                                                                )
-                                                            }
-                                                        })
-                                                        if items[i].shortcut != "" {
+                                                        }
+                                                        v.space()
+                                                        if has_kbd {
                                                             kbd(mut v, "k", items[i].shortcut, t)
                                                         }
                                                     },
@@ -993,35 +1384,45 @@ pub fn command_palette<Msg: std.Clone>(
                                     "foot",
                                     ui.Box {
                                         w: .Fill
-                                        h: .Hug
+                                        h: .Fixed { pt: 36.0 }
                                         gap: SPACE_SM
-                                        justify: .End
                                         align: .Center
-                                        style: v.style(ui.Style { pad: ui.Insets.xy(SPACE_XS, 8.0) })
+                                        style: v.style(ui.Style {
+                                            bg: .Some(t.bg_secondary)
+                                            pad: ui.Insets.xy(14.0, 0.0)
+                                        })
                                     },
                                     |mut v| {
-                                        v.row("h1", ui.Box { w: .Hug, h: .Hug, gap: SPACE_2XS, align: .Center }, |mut v| {
-                                            kbd(mut v, "k", "Up/Down", t)
+                                        let count_lbl = if total_matches == 1u64 {
+                                            "1 command"
+                                        } else {
+                                            "${total_matches} commands"
+                                        }
+                                        v.text(
+                                            "cnt",
+                                            count_lbl,
+                                            v.style(ui.Style {
+                                                font: ui.Font.sized(FONT_2XS, ui.FACE_REGULAR)
+                                                text_trim: .Cap
+                                                color: .Some(t.text_tertiary)
+                                            }),
+                                        )
+                                        v.space()
+                                        v.row("h1", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }, |mut v| {
+                                            kbd_icon(mut v, "ku", .ArrowUp, t)
+                                            kbd_icon(mut v, "kd", .ArrowDown, t)
                                             v.text(
                                                 "t",
                                                 "Navigate",
-                                                v.style(ui.Style { font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
+                                                v.style(ui.Style { font: ui.Font.sized(FONT_2XS, ui.FACE_REGULAR), text_trim: .Cap, color: .Some(t.text_tertiary) }),
                                             )
                                         })
-                                        v.row("h2", ui.Box { w: .Hug, h: .Hug, gap: SPACE_2XS, align: .Center }, |mut v| {
-                                            kbd(mut v, "k", "Enter", t)
+                                        v.row("h2", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }, |mut v| {
+                                            kbd_icon(mut v, "kr", .Return, t)
                                             v.text(
                                                 "t",
-                                                "Run",
-                                                v.style(ui.Style { font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
-                                            )
-                                        })
-                                        v.row("h3", ui.Box { w: .Hug, h: .Hug, gap: SPACE_2XS, align: .Center }, |mut v| {
-                                            kbd(mut v, "k", "Esc", t)
-                                            v.text(
-                                                "t",
-                                                "Close",
-                                                v.style(ui.Style { font: ui.Font.sized(FONT_XS, ui.FACE_REGULAR), color: .Some(t.text_secondary) }),
+                                                "Open",
+                                                v.style(ui.Style { font: ui.Font.sized(FONT_2XS, ui.FACE_REGULAR), text_trim: .Cap, color: .Some(t.text_tertiary) }),
                                             )
                                         })
                                     },

@@ -341,3 +341,181 @@ pub fn close_button<Msg>(mut v: ui.View<Msg>, key: str, t: Tokens, move msg: Msg
         },
     )
 }
+
+/// Harmo Button that captures and reports its exact screen `ui.Rect` when clicked or activated
+/// via keyboard (`Enter` / `Space`), so anchored overlays (`dropdown_menu`, `popover`) open
+/// directly beside the button with zero manual coordinate math.
+pub fn anchor_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    spec: ButtonSpec,
+    t: Tokens,
+    on_anchor: |ui.Rect| -> Msg,
+) {
+    let h: f32 = match spec.size {
+        .Default => CONTROL_HEIGHT
+        .Small => CONTROL_HEIGHT_SM
+        .XSmall => CONTROL_HEIGHT_XS
+    }
+    let font_pt: f32 = match spec.size {
+        .Default => FONT_SM
+        .Small => FONT_XS
+        .XSmall => FONT_2XS
+    }
+    let radius: f32 = match spec.size {
+        .Default | .Small => RADIUS
+        .XSmall => RADIUS_SM
+    }
+    let pad = match spec.size {
+        .Default => ui.Insets.xy(12.0, 0.0)
+        .Small => ui.Insets.xy(10.0, 0.0)
+        .XSmall => ui.Insets.xy(8.0, 0.0)
+    }
+    let p = resolve_button_palette(spec, t)
+    let w: ui.Sizing = if spec.fill { .Fill } else { .Hug }
+    let btn_id = v.scope_id().child(key)
+
+    v.row(
+        key,
+        ui.Box {
+            w
+            h: .Fixed { pt: h }
+            gap: 6.0
+            align: .Center
+            justify: .Center
+            style: v.style(ui.Style {
+                bg: .Some(p.bg)
+                hover_bg: if spec.disabled { .None } else { .Some(p.hover_bg) }
+                pressed_bg: if spec.disabled { .None } else { .Some(p.pressed_bg) }
+                border_w: p.border_w
+                border: .Some(p.border)
+                hover_border: if spec.disabled { .None } else { .Some(p.hover_border) }
+                pressed_border: if spec.disabled { .None } else { .Some(p.pressed_border) }
+                radius
+                pad
+                opacity: if spec.disabled { OPACITY_DISABLED } else { 1.0 }
+                focus_for: if spec.disabled { ui.NO_KEY } else { btn_id }
+            })
+        },
+        |mut v| {
+            if spec.disabled {
+                v.describe(ui.DISABLED, label)
+            } else {
+                v.describe(0u8, label)
+            }
+            v.text(
+                "l",
+                label,
+                v.style(ui.Style {
+                    font: ui.Font.aligned(font_pt, ui.FACE_REGULAR, .Center)
+                    text_trim: .Cap
+                    color: .Some(p.fg)
+                    hover_color: if spec.disabled { .None } else { .Some(p.hover_fg) }
+                    pressed_color: if spec.disabled { .None } else { .Some(p.pressed_fg) }
+                    inherit_hover: !spec.disabled
+                }),
+            )
+        },
+    )
+    if !spec.disabled {
+        v.on_input_masked(
+            ui.InputMask.of(.Down).with(.Key),
+            |move ev| match ev.kind {
+                .Down { button: .Left, .. } => .Send(on_anchor(ev.rect))
+                .Key { key: .Enter | .Space, repeat: false } => .Send(on_anchor(ev.rect))
+                _ => .Pass
+            },
+        )
+    }
+}
+
+/// Harmo Dropdown / Menu trigger button: identical to `anchor_button` plus Harmo's morphing
+/// `expand_chevron` (+40 deg -> -40 deg) signaling `open` state.
+pub fn menu_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    open: bool,
+    spec: ButtonSpec,
+    t: Tokens,
+    on_anchor: |ui.Rect| -> Msg,
+) {
+    let h: f32 = match spec.size {
+        .Default => CONTROL_HEIGHT
+        .Small => CONTROL_HEIGHT_SM
+        .XSmall => CONTROL_HEIGHT_XS
+    }
+    let font_pt: f32 = match spec.size {
+        .Default => FONT_SM
+        .Small => FONT_XS
+        .XSmall => FONT_2XS
+    }
+    let radius: f32 = match spec.size {
+        .Default | .Small => RADIUS
+        .XSmall => RADIUS_SM
+    }
+    let pad = match spec.size {
+        .Default => ui.Insets { left: 12.0, top: 0.0, right: 10.0, bottom: 0.0 }
+        .Small => ui.Insets { left: 10.0, top: 0.0, right: 8.0, bottom: 0.0 }
+        .XSmall => ui.Insets { left: 8.0, top: 0.0, right: 6.0, bottom: 0.0 }
+    }
+    let p = resolve_button_palette(spec, t)
+    let w: ui.Sizing = if spec.fill { .Fill } else { .Hug }
+    let btn_id = v.scope_id().child(key)
+    let border_col = if open && !spec.disabled { t.primary } else { p.border }
+
+    v.row(
+        key,
+        ui.Box {
+            w
+            h: .Fixed { pt: h }
+            gap: 6.0
+            align: .Center
+            justify: .Center
+            style: v.style(ui.Style {
+                bg: .Some(p.bg)
+                hover_bg: if spec.disabled { .None } else { .Some(p.hover_bg) }
+                pressed_bg: if spec.disabled { .None } else { .Some(p.pressed_bg) }
+                border_w: p.border_w
+                border: .Some(border_col)
+                hover_border: if spec.disabled { .None } else { .Some(p.hover_border) }
+                pressed_border: if spec.disabled { .None } else { .Some(p.pressed_border) }
+                radius
+                pad
+                opacity: if spec.disabled { OPACITY_DISABLED } else { 1.0 }
+                focus_for: if spec.disabled { ui.NO_KEY } else { btn_id }
+            })
+        },
+        |mut v| {
+            if spec.disabled {
+                v.describe(ui.DISABLED, label)
+            } else {
+                v.describe(if open { ui.EXPANDED } else { 0u8 }, label)
+            }
+            v.text(
+                "l",
+                label,
+                v.style(ui.Style {
+                    font: ui.Font.aligned(font_pt, ui.FACE_REGULAR, .Center)
+                    text_trim: .Cap
+                    color: .Some(p.fg)
+                    hover_color: if spec.disabled { .None } else { .Some(p.hover_fg) }
+                    pressed_color: if spec.disabled { .None } else { .Some(p.pressed_fg) }
+                    inherit_hover: !spec.disabled
+                }),
+            )
+            expand_chevron(mut v, "chev", open, 14.0, p.fg)
+        },
+    )
+    if !spec.disabled {
+        v.on_input_masked(
+            ui.InputMask.of(.Down).with(.Key),
+            |move ev| match ev.kind {
+                .Down { button: .Left, .. } => .Send(on_anchor(ev.rect))
+                .Key { key: .Enter | .Space, repeat: false } => .Send(on_anchor(ev.rect))
+                _ => .Pass
+            },
+        )
+    }
+}

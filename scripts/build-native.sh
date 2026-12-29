@@ -60,15 +60,16 @@ build_one() {
 case "$target" in
   all)
     build_one starter
+    build_one gallery
     build_one linear
     build_one mail
     build_one api
     ;;
-  starter|linear|mail|api)
+  starter|gallery|linear|mail|api)
     build_one "$target"
     ;;
   *)
-    echo "Usage: $0 [all|starter|linear|mail|api]" >&2
+    echo "Usage: $0 [all|starter|gallery|linear|mail|api]" >&2
     exit 1
     ;;
 esac

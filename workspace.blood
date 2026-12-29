@@ -6,6 +6,7 @@ Workspace {
         "pkg/harmo",
         "pkg/harmo.app",
         "examples/starter",
+        "examples/gallery",
         "examples/linear",
         "examples/mail",
         "examples/api",
