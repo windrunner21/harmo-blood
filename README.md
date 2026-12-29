@@ -1,5 +1,7 @@
 # harmo-blood
 
+[![BloodPkg](https://bloodpkg.org/badge/windrunner21/harmo-blood.svg)](https://bloodpkg.org/pkg/windrunner21/harmo-blood/)
+
 **Calm, WCAG AA native desktop UI for [Blood](https://blood-lang.org)** — built on [Harmo](https://harmo-ui.com)'s design system.
 
 Ship Linear-, Mail-, and Postman-grade GPU desktop apps as **~1.6 MB native binaries** on **Vulkan (Linux)**, **Metal (macOS)**, and **D3D12 (Windows)** — with zero Electron, zero WebView, and zero `unsafe`.
